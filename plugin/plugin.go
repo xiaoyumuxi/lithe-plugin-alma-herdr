@@ -23,7 +23,7 @@ import (
 
 // The names of the manifest.
 const (
-	ID              = "io.github.lithe-idea.alma-herdr"
+	ID              = "io.github.xiaoyumuxi.alma-herdr"
 	HistoryWindow   = ID + ".history"
 	ChatWindow      = ID + ".chat"
 	HistoryFunction = "history.open"

@@ -5,11 +5,11 @@
 - **Chat**：读各家 CLI 写在本机的会话日志，排成消息、步骤、diff。
 - **Terminal**：每个会话背后是一个真实终端里的原版 CLI。审批弹窗、工作状态从它的屏幕上读出来，你的消息和按键也打进这个终端。
 
-不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。它是随 Lithe 分发的插件（`io.github.lithe-idea.alma-herdr`），在自己的进程里绘制界面，宿主里没有专为它写的代码；也不依赖 `module/agent-manager`。
+不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。它是独立分发的 Lithe 插件（`io.github.xiaoyumuxi.alma-herdr`），在自己的进程里绘制界面，不依赖宿主内建 AI 或 `agent-manager`。
 
 ## 在 Lithe 中使用
 
-`make run` 会把它和其他已登记的模块一起打包注入。只想要这一个时用 `make run plugin=alma-herdr`，只构建不启动用 `make build-plugin`。可在“设置 → 插件 → 已安装”卸载。
+在 Lithe 的「设置 → 插件 → 插件市场」搜索安装，或在 [Releases](https://github.com/xiaoyumuxi/lithe-plugin-alma-herdr/releases) 下载对应平台的 ZIP 包后，在「设置 → 插件」右上角选择「从文件安装…」。可在「设置 → 插件 → 已安装」随时卸载。
 
 打开受信任的本地项目，点击左侧“Alma”展开对话列表。选中会话或新建后，对话在编辑器标签中打开；用标题栏的移动按钮在编辑器和右侧“Alma Chat”之间切换，对话始终只有一份。同一项目复用会话、输入草稿和终端；颜色、字体和语言跟随 IDE。关闭项目会释放界面，已由 herdr-core 持有的进程继续运行。
 
@@ -22,7 +22,6 @@
 需要 Go 1.27.4 以上，以及至少一个已登录的 CLI。
 
 ```sh
-cd module/alma-herdr  # 从 Lithe-IDEA 仓库根目录进入
 go run ./cmd/alma-herdr            # 本机所有会话
 go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰本机数据
 ```
