@@ -28,7 +28,7 @@ race=()
 export CGO_ENABLED=0
 case "$os" in
     darwin)
-        race=(-race)
+        if [[ $arch == arm64 ]]; then race=(-race); fi
         # Not MACOSX_DEPLOYMENT_TARGET: Go would reuse objects built without it.
         export CGO_ENABLED=1 CGO_CFLAGS="-O2 -g -mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0" ;;
     linux)   ;;
