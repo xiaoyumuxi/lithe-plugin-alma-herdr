@@ -1,0 +1,12 @@
+# Keep Go sources, shell scripts, JSON, and test fixtures LF on Windows checkouts
+# so gofmt and bash scripts see identical bytes on every host.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.json.in text eol=lf
+*.ansi text eol=lf
+*.text text eol=lf
+*.jsonl text eol=lf
