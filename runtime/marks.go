@@ -50,6 +50,7 @@ func (b *LiveBackend) looked() {
 func (b *LiveBackend) markSessions(ctx context.Context) {
 	type marked struct {
 		id, branch    string
+		attached      bool
 		since, active time.Time
 	}
 	folders := map[string][]marked{}
@@ -66,7 +67,7 @@ func (b *LiveBackend) markSessions(ctx context.Context) {
 			since = st.startedAt
 		}
 		b.mu.RUnlock()
-		folders[s.Cwd] = append(folders[s.Cwd], marked{id: s.ID, branch: s.EffectiveGitBranch(), since: since, active: s.LastActive})
+		folders[s.Cwd] = append(folders[s.Cwd], marked{id: s.ID, attached: s.Attached, branch: s.EffectiveGitBranch(), since: since, active: s.LastActive})
 	}
 
 	var wg sync.WaitGroup
@@ -81,12 +82,9 @@ func (b *LiveBackend) markSessions(ctx context.Context) {
 				var landed *core.Landed
 				var pr *core.PullRequest
 				if ok {
-					if l, on := f.For(m.branch, m.since, m.active); on {
+					branch := f.SessionBranch(m.branch, m.attached)
+					if l, on := f.For(branch, m.since, m.active); on {
 						landed = &l
-					}
-					branch := m.branch
-					if branch == "" {
-						branch = f.Branch
 					}
 					found, asked := prs[branch]
 					if !asked {

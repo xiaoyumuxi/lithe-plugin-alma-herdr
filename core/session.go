@@ -135,8 +135,9 @@ type Session struct {
 
 	// UsageLimit is the limit the conversation stands at, and Resume the message
 	// that goes on with it by itself once that is lifted.
-	UsageLimit *UsageLimit      `json:"usage_limit,omitempty"`
-	Resume     *ScheduledResume `json:"resume,omitempty"`
+	UsageLimit  *UsageLimit      `json:"usage_limit,omitempty"`
+	StreamRetry *StreamRetry     `json:"stream_retry,omitempty"`
+	Resume      *ScheduledResume `json:"resume,omitempty"`
 
 	// Landed and PullRequest are what became of the work; nil when not known.
 	Landed      *Landed      `json:"landed,omitempty"`
@@ -299,4 +300,11 @@ func TruncateMiddle(text string, maxRunes int) string {
 	keepEnd := int(math.Ceil(float64(maxRunes-1) * 0.6))
 	keepStart := maxRunes - 1 - keepEnd
 	return string(r[:keepStart]) + "…" + string(r[len(r)-keepEnd:])
+}
+
+// StreamRetry describes a stopped Codex turn. A zero At leaves it to the user.
+type StreamRetry struct {
+	NoticeID string    `json:"notice_id"`
+	Attempt  int       `json:"attempt"`
+	At       time.Time `json:"at"`
 }

@@ -96,8 +96,11 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 		ui.Canvas().RequestFrame()
 	}
 
+	// Boxes are valid only for this layout pass, including offscreen turns.
+	marks := make(map[string]ui.Box)
 	ps.scroller.Content = func() {
-		ps.hoverTurn, ps.shown, ps.rail.marks = -1, ps.shown[:0], ps.rail.marks[:0]
+		ps.hoverTurn, ps.shown = -1, ps.shown[:0]
+		clear(marks)
 		ui.Column().FillWidth().Items(ui.Center).PadSides(19.5, pad, 1.5, pad).Children(func() {
 			ui.Column().FillWidth().MaxWidth(780).MinWidth(0).Children(func() {
 				if page.HasOlder {
@@ -113,7 +116,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 					})
 				}
 				for i, b := range blocks {
-					a.renderBlock(p, ps, sess, b, working && i == len(blocks)-1, contentW)
+					a.renderBlock(p, ps, sess, b, working && i == len(blocks)-1, contentW, marks)
 				}
 				if len(sess.Queued) > 0 {
 					a.renderQueued(p, ps, sess)
@@ -135,7 +138,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 				above = 34
 			}
 			if rail {
-				a.renderRail(p, ps, sess, max(4, min(13, (a.chatWidth-contentW)/2-railTrack-4)))
+				a.renderRail(p, ps, sess, marks, max(4, min(13, (a.chatWidth-contentW)/2-railTrack-4)))
 			}
 			a.renderNotice(p, above)
 		})
