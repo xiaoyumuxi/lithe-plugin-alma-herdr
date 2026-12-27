@@ -16,6 +16,9 @@ type Console struct {
 	screen *Screen
 	write  func([]byte) error
 
+	outputMu sync.Mutex
+	onOutput func()
+
 	exitOnce sync.Once
 	exited   chan struct{}
 }
@@ -23,6 +26,24 @@ type Console struct {
 // NewConsole returns the console of a program whose input is taken by write.
 func NewConsole(id string, agent core.AgentKind, screen *Screen, write func([]byte) error) *Console {
 	return &Console{id: id, agent: agent, screen: screen, write: write, exited: make(chan struct{})}
+}
+
+// OnOutput registers a callback invoked whenever new bytes update the screen.
+func (c *Console) OnOutput(fn func()) {
+	c.outputMu.Lock()
+	c.onOutput = fn
+	c.outputMu.Unlock()
+}
+
+// OutputReady wakes the terminal view after a batch of output, including
+// cursor motion that doesn't change the text on screen.
+func (c *Console) OutputReady() {
+	c.outputMu.Lock()
+	fn := c.onOutput
+	c.outputMu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // ID returns the terminal's identifier.

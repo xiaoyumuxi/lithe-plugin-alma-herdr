@@ -191,3 +191,56 @@ func TestTheTitleOfATabFits(t *testing.T) {
 		t.Errorf("%d bytes, want %d", len(got), len(want))
 	}
 }
+
+func TestHistoryPermissionInSidePanel(t *testing.T) {
+	area := gfx.Rect{X: 60, Y: 70, Width: 280, Height: 600}
+	l := startLithe(t, newProject(t))
+	history := l.openIn(HistoryFunction, false, "en", area)
+	history.awaits("Paint the fence")
+	history.click("Sort the shelves: Permission mode")
+	history.awaits("Full access")
+	for _, label := range []string{"Ask every time", "Auto mode", "Full access"} {
+		hit, ok := history.window.Hit(label)
+		r := hit.Bounds
+		if !ok || r.X < area.X || r.X+r.Width > area.X+area.Width || r.Y < area.Y || r.Y+r.Height > area.Y+area.Height {
+			t.Fatalf("%s outside the history panel: %+v", label, r)
+		}
+	}
+	history.click("Auto mode")
+	l.until("the permission of this conversation to change", func() bool { _, ok := history.window.Hit("Sort the shelves: Auto mode"); return ok })
+}
+
+func TestComposerPermissionInSidePanel(t *testing.T) {
+	area := gfx.Rect{X: 60, Y: 70, Width: 280, Height: 600}
+	l := startLithe(t, newProject(t))
+	chat := l.openIn(ChatFunction, false, "en", area)
+	chat.awaits("Paint the fence")
+	chat.click("Permission mode: Permission mode")
+	chat.awaits("Full access")
+	hit, ok := chat.window.Hit("Auto mode")
+	if !ok || hit.Bounds.X < area.X || hit.Bounds.X+hit.Bounds.Width > area.X+area.Width {
+		t.Fatalf("permission option outside composer panel: %+v", hit.Bounds)
+	}
+	chat.click("Auto mode")
+	l.until("updated composer permission", func() bool { _, ok := chat.window.Hit("Permission mode: Auto mode"); return ok })
+}
+
+func TestTypeIntoEmbeddedTerminal(t *testing.T) {
+	l := startLithe(t, newProject(t))
+	history := l.open(HistoryFunction, false, "en")
+	history.awaits("Paint the fence")
+	history.click("New chat")
+	history.click("New terminal")
+	l.wants("tab " + ChatWindow + " Terminal")
+	tab := l.open(ChatFunction, true, "en")
+	tab.click("Terminal")
+	if err := tab.window.Type("echo 中文"); err != nil {
+		t.Fatal(err)
+	}
+	tab.awaits("echo 中文")
+	tab.window.Driver().SetClipboard("-pasted")
+	if err := tab.window.Keys("cmd+v"); err != nil {
+		t.Fatal(err)
+	}
+	tab.awaits("-pasted")
+}

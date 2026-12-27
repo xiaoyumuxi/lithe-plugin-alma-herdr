@@ -107,10 +107,18 @@ func canSwitchPermission(sess core.Session) bool {
 	return sess.Agent.SupportsPermissionMode() && !sess.External
 }
 
+func permissionBusy(sess core.Session) bool {
+	return sess.Connecting || sess.Attached && (sess.Status == core.StatusWorking || sess.Status == core.StatusBlocked)
+}
+
 // permissionPopover is the panel both places open on side of their button.
 func (a *App) permissionPopover(p theme.Palette, anchor ui.Box, open *bool, side style.PopoverSide, sess core.Session) {
-	ui.Popover(anchor, open, ui.PopoverSpec{Side: side, Align: ui.Start, Offset: 6, Width: 228, Padding: 4, Radius: theme.RadiusPopup}, func() {
-		busy := sess.Connecting || sess.Attached && (sess.Status == core.StatusWorking || sess.Status == core.StatusBlocked)
+	width := float32(228)
+	if a.panel.Width > 0 {
+		width = min(width, max(1, a.panel.Width-32))
+	}
+	ui.Popover(anchor, open, ui.PopoverSpec{Side: side, Align: ui.Start, Offset: 6, Width: width, Padding: 4, Radius: theme.RadiusPopup}, func() {
+		busy := permissionBusy(sess)
 		mode := sess.EffectivePermissionMode()
 		ui.Column().FillWidth().Gap(1).Children(func() {
 			renderMenuHeading(p, i18n.T("herdr.permission.title", "Permission mode"))

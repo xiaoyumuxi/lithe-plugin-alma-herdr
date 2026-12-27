@@ -36,13 +36,13 @@ func (a *App) renderHeader(p theme.Palette, sess core.Session, open bool) {
 			renderArchivedBadge(p, narrow)
 		}
 		ui.Spacer()
-		if open && a.opts.Translate != nil {
+		if open && sess.Agent.HasChat() && a.opts.Translate != nil {
 			a.renderTranslateButton(p)
 		}
 		switch {
 		case open && sess.Archived:
 			a.renderReopenButton(p, sess)
-		case open:
+		case open && sess.Agent.HasChat():
 			a.renderViewSwitch(p)
 		}
 		if a.shell != nil && !narrow {

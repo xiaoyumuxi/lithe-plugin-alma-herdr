@@ -53,7 +53,12 @@ func TestMain(m *testing.M) {
 		PollInterval: 20 * time.Millisecond, DiscoverOptions: transcript.DiscoverOptions{HomeDir: home},
 		DriverFactory: func(_ context.Context, id string, spec core.LaunchSpec) (pty.Driver, error) {
 			term := pty.NewMockPTY(spec.Agent, spec.Cols, spec.Rows).WithID(id)
-			term.SetScreen(question)
+			if spec.Agent == core.AgentShell {
+				term.SetScreen("$ ")
+				term.OnSend(func(in pty.MockInput) { term.Feed(string(in.Raw)) })
+			} else {
+				term.SetScreen(question)
+			}
 			return term, nil
 		},
 	}); err != nil {
@@ -293,10 +298,13 @@ type pane struct {
 	away   bool // it is out of sight, so it does not paint
 }
 
-var paneArea = gfx.Rect{X: 60, Y: 70, Width: 700, Height: 600}
-
 // open shows what function draws, in a tab of the editor or in a tool window.
 func (l *fakeLithe) open(function string, tab bool, language string) *pane {
+	l.t.Helper()
+	return l.openIn(function, tab, language, gfx.Rect{X: 60, Y: 70, Width: 700, Height: 600})
+}
+
+func (l *fakeLithe) openIn(function string, tab bool, language string, paneArea gfx.Rect) *pane {
 	l.t.Helper()
 	// The path of a socket has to be short.
 	folder, err := os.MkdirTemp("", "ah")

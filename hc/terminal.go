@@ -160,6 +160,7 @@ func (t *Terminal) print(data []byte) {
 	_, _ = t.Screen().Write(data)
 	// herdr-core has answered the program's questions about the terminal.
 	t.Screen().TakeReplies()
+	t.OutputReady()
 }
 
 // release tells herdr-core that nobody looks at the stream any more.

@@ -117,6 +117,7 @@ func (a *App) HistoryConfig(area Area) app.Config {
 func (a *App) within(area Area, view func(width float32)) func() {
 	return func() {
 		page, r := ui.PageBounds(), area()
+		a.panel = r
 		ui.Column().
 			Fill().
 			PadSides(r.Y, page.Width-r.X-r.Width, page.Height-r.Y-r.Height, r.X).
@@ -149,7 +150,7 @@ func (a *App) notice() *Notice {
 func (n *Notice) view(p theme.Palette) {
 	ui.Column().Fill().Center().Gap(12).Pad(20).Background(p.Canvas).Children(func() {
 		if n.Busy {
-			ui.Spinner().Size(16, 16).Color(p.MutedForeground)
+			ui.Spinner().Size(16, 16)
 		}
 		ui.Paragraph(n.Text, 8).FontSize(theme.FontBody).Color(p.MutedForeground).TextCenter()
 		if n.Action == "" {
@@ -228,7 +229,7 @@ func (a *App) key(ev gfx.KeyEvent) gfx.EventResult {
 	if a.viewer != nil && !ev.Release {
 		return a.viewerKey(ev)
 	}
-	if ev.Release || a.viewMode != ViewChat {
+	if ev.Release || a.ViewMode() != ViewChat {
 		return gfx.EventResult{}
 	}
 	sess, ok := a.activeSession()
@@ -268,7 +269,7 @@ func (a *App) chatView(width float32) {
 		switch {
 		case !ok:
 			a.renderEmptyMain(p)
-		case a.viewMode == ViewTerminal && !sess.Archived:
+		case sess.Agent == core.AgentShell || a.viewMode == ViewTerminal && !sess.Archived:
 			a.renderTerminalView(p, sess)
 		default:
 			a.renderChatPane(p, sess)

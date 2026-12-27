@@ -576,20 +576,27 @@ func (b *LiveBackend) PollOnce() {
 func (b *LiveBackend) pollSession(id string) {
 	b.mu.RLock()
 	st, ok := b.sessions[id]
+	chat := ok && st.session.Agent.HasChat()
 	b.mu.RUnlock()
 	if !ok {
 		return
 	}
 	// The poll loop and a call that wants fresh state can meet here.
 	st.live.pollMu.Lock()
-	events := append(b.pollTranscript(id), b.pollScreen(id)...)
+	var events []core.SnapshotEvent
+	if chat {
+		events = b.pollTranscript(id)
+	}
+	events = append(events, b.pollScreen(id)...)
 	st.live.pollMu.Unlock()
 
 	for _, ev := range events {
 		b.emit(ev)
 	}
-	b.resumeDue(id)
-	b.deliver(id)
+	if chat {
+		b.resumeDue(id)
+		b.deliver(id)
+	}
 }
 
 // pollTranscript binds the transcript of a CLI that was started under a known
@@ -707,11 +714,16 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 		next = core.StatusDisconnected
 		nextBlockedKind = core.BlockedDisconnected
 		sess.Attached = false
-		sess.Activity = ""
+		if sess.Agent != core.AgentShell {
+			sess.Activity = ""
+		}
 		sess.TurnStartedAt = time.Time{}
 		if st.live.failUnsent(sess.Agent.DisplayName() + " exited before the message was sent. " + lastScreenLine(plain)) {
 			chatChanged = true
 		}
+	} else if sess.Agent == core.AgentShell {
+		next = core.StatusIdle
+		sess.Activity = ""
 	} else {
 		pendingCalls := prompt.PendingCalls(st.items)
 		menu := limit.MenuOpen(plain)
@@ -1144,6 +1156,19 @@ func (b *LiveBackend) SetTerminalColors(colors core.TerminalColors) {
 			d.SetColors(colors)
 		}
 	}
+}
+
+// SendTerminalText keeps each IME commit or paste intact. Only a paste may
+// carry bracketed-paste markers.
+func (b *LiveBackend) SendTerminalText(sessionID, text string, paste bool) error {
+	driver, err := b.requireDriver(sessionID)
+	if err != nil {
+		return err
+	}
+	if paste {
+		return driver.SendText(text)
+	}
+	return driver.Type(text)
 }
 
 // SendTerminalKeys sends raw named keys to the live PTY for Terminal fallback mode.

@@ -30,6 +30,9 @@ func (a *App) renderNewButton(p theme.Palette) {
 		Side: style.PopoverBottom, Align: ui.Start, Offset: 5, Width: 212, Padding: 4, Radius: theme.RadiusPopup,
 	}, func() {
 		ui.Column().FillWidth().Gap(1).Children(func() {
+			if a.renderAgentOption(p, core.AgentShell) {
+				a.launchSession(core.AgentShell)
+			}
 			for _, agent := range core.AllAgents() {
 				if a.renderAgentOption(p, agent) {
 					a.launchSession(agent)
@@ -41,11 +44,18 @@ func (a *App) renderNewButton(p theme.Palette) {
 
 func (a *App) renderAgentOption(p theme.Palette, agent core.AgentKind) bool {
 	ui.Key("launch-" + string(agent))
-	return ui.ButtonBase(i18n.T("herdr.launch.ready", "New {{name}} chat", "name", agent.DisplayName())).
+	name, command := agent.DisplayName(), agent.Command()
+	label := i18n.T("herdr.launch.ready", "New {{name}} chat", "name", name)
+	if agent == core.AgentShell {
+		name = i18n.T("herdr.pane.screen", "Terminal")
+		label = i18n.T("lithe.terminal.new", "New terminal")
+		command = i18n.T("lithe.terminal.default", "Default")
+	}
+	return ui.ButtonBase(label).
 		FillWidth().Height(28).PadX(7.5).Gap(8).Radius(theme.RadiusRow).Items(ui.Center).Hover(ui.Look{}.Background(p.Hover)).Children(func() {
 		renderAgentMark(p, agent, 14, false)
-		ui.Text(agent.DisplayName()).FontSize(theme.FontControl).Color(p.Foreground).Ellipsis().Grow(1).MinWidth(0)
-		ui.Text(agent.Command()).FontSize(10.5).Mono().Color(p.MutedForeground.WithAlpha(.75)).Shrink(0)
+		ui.Text(name).FontSize(theme.FontControl).Color(p.Foreground).Ellipsis().Grow(1).MinWidth(0)
+		ui.Text(command).FontSize(10.5).Mono().Color(p.MutedForeground.WithAlpha(.75)).Shrink(0)
 	}).Clicked()
 }
 

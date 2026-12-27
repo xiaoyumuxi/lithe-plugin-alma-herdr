@@ -113,7 +113,8 @@ func (a *App) composerHeight(ps *paneState, width float32) float32 {
 }
 
 func (a *App) renderToolbar(p theme.Palette, sess core.Session, ps *paneState) {
-	ui.Row().FillWidth().Items(ui.Center).Gap(3.25).PadSides(0, 6.5, 6.5, 6.5).Children(func() {
+	toolbar := ui.Row().FillWidth().Items(ui.Center).Gap(3.25).PadSides(0, 6.5, 6.5, 6.5)
+	toolbar.Children(func() {
 		if !sess.External {
 			label := i18n.T("herdr.composer.attach", "Attach files")
 			ui.Key("attach")
@@ -127,14 +128,14 @@ func (a *App) renderToolbar(p theme.Palette, sess core.Session, ps *paneState) {
 			}
 		}
 		a.renderModelControls(p, sess)
-		a.renderPermissionChip(p, sess)
+		a.renderPermissionChip(p, sess, toolbar)
 		ui.Spacer()
 		a.renderContextMeter(p, sess)
 		a.renderSendButton(p, sess, ps)
 	})
 }
 
-func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
+func (a *App) renderPermissionChip(p theme.Palette, sess core.Session, toolbar ui.Box) {
 	if !sess.Agent.SupportsPermissionMode() {
 		return
 	}
@@ -157,7 +158,11 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 	if b.Clicked() && canSwitchPermission(sess) {
 		a.permMenuOpen = !a.permMenuOpen
 	}
-	a.permissionPopover(p, b, &a.permMenuOpen, style.PopoverTop, sess)
+	anchor := b
+	if a.panel.Width > 0 && a.narrow() {
+		anchor = toolbar
+	}
+	a.permissionPopover(p, anchor, &a.permMenuOpen, style.PopoverTop, sess)
 }
 
 // renderContextMeter says how full the context is, and compacts it at a click
