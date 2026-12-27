@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/url"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
-	mdparser "github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 	uimarkdown "github.com/vivaui/viva/ui/markdown"
 
@@ -52,7 +52,7 @@ func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b c
 		case it.Kind == core.ItemUser:
 			a.renderUser(p, ps, sess, b, zone, width)
 		case it.Kind == core.ItemAssistant:
-			a.renderReply(p, ps, it, live, width, cwd)
+			a.renderReply(p, ps, b, live, width, cwd)
 			if len(b.pictures) > 0 {
 				a.renderMentioned(p, ps, b, width)
 			}
@@ -261,38 +261,75 @@ func renderDiffStat(p theme.Palette, add, del int) {
 	ui.Text("−" + strconv.Itoa(del)).FontSize(11.5).Mono().Color(p.DiffDelFg).Shrink(0)
 }
 
+func renderChangeStats(p theme.Palette, f changedFile, width float32) {
+	badge := "edit"
+	if f.write {
+		badge = "write"
+	} else if len(f.diffs) > 1 {
+		badge += " ×" + strconv.Itoa(len(f.diffs))
+	}
+	if width >= 330 {
+		ui.Text(badge).Mono().FontSize(10.5).Weight(gfx.WeightMedium).Color(p.MutedForeground).Background(p.Muted).Radius(4).PadX(5).PadY(2).Shrink(0)
+	}
+	if f.write {
+		if width >= 330 {
+			size := len(f.diffs[0].NewString)
+			label := strconv.Itoa(size) + " B"
+			if size >= 1024 {
+				label = fmt.Sprintf("%.1f KB", float64(size)/1024)
+			}
+			ui.Text(label).Mono().FontSize(11).Color(p.MutedForeground).Shrink(0)
+		}
+		ui.Text(i18n.N("herdr.chat.lineCount", f.add, "1 line", "{{count}} lines")).Mono().FontSize(11).Color(p.MutedForeground).Shrink(0)
+		return
+	}
+	ui.Text("−" + strconv.Itoa(f.del)).Mono().FontSize(11.5).Color(p.DiffDelFg).Shrink(0)
+	ui.Text("/").Mono().FontSize(11).Color(p.MutedForeground).Shrink(0)
+	ui.Text("+" + strconv.Itoa(f.add)).Mono().FontSize(11.5).Color(p.DiffAddFg).Shrink(0)
+	if width >= 380 {
+		ui.Text(fmt.Sprintf("(%+d)", f.add-f.del)).Mono().FontSize(11).Color(p.MutedForeground).Shrink(0)
+	}
+}
+
 // renderChanges lists the files a turn changed, each with its diff folded.
 func (a *App) renderChanges(p theme.Palette, ps *paneState, sess core.Session, key string, files []changedFile, width float32) {
-	ui.Column().FillWidth().MarginTop(4).Radius(theme.RadiusCard).Border(1, p.Border.WithAlpha(.7)).Clip().Children(func() {
+	cwd := sessionCwd(sess)
+	paths := changedPaths(cwd, files)
+	labels := fileLabels(paths)
+	ui.Column().FillWidth().MarginTop(4).Children(func() {
 		for i, f := range files {
-			if i > 0 {
-				ui.Container().FillWidth().Height(1).Background(p.Border.WithAlpha(.5))
-			}
+			ui.Container().FillWidth().Height(.5).Background(p.Border)
 			name := f.path
-			if rel, err := filepath.Rel(sessionCwd(sess), f.path); err == nil && filepath.IsAbs(f.path) && !strings.HasPrefix(rel, "..") {
+			if rel, err := filepath.Rel(cwd, f.path); err == nil && filepath.IsAbs(f.path) && filepath.IsLocal(rel) {
 				name = rel
 			}
 			id := key + "/" + f.path
 			open := ps.unfolded(id, false)
 			ui.Key(id)
-			row := ui.ButtonBase(name).Tooltip(f.path).FillWidth().Height(30).PadX(9.75).Gap(6.5).Items(ui.Center).Hover(ui.Look{}.Background(p.Hover))
+			row := ui.ButtonBase(name).Tooltip(paths[i]).FillWidth().Height(31).PadX(5).Gap(5).Items(ui.Center).Hover(ui.Look{}.Background(p.Hover))
 			row.Children(func() {
-				ui.Icon(iconFileText).Size(11.375, 11.375).Color(p.MutedForeground).Shrink(0)
-				ui.Text(name).FontSize(12).Color(p.Foreground).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
-				renderDiffStat(p, f.add, f.del)
 				renderChevron(p, open, p.MutedForeground)
+				icon, ink := iconFilePen, p.Code.Function
+				if f.write {
+					icon, ink = iconFileText, p.DiffAddFg
+				}
+				ui.Icon(icon).Size(12, 12).Color(ink).Shrink(0)
+				ui.Text(labels[paths[i]]).Mono().Weight(gfx.WeightSemibold).FontSize(12).Color(p.Foreground).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				renderChangeStats(p, f, width)
 			})
 			if row.Clicked() {
 				ps.fold(id, open, row)
 			}
 			if open {
-				ui.Column().FillWidth().PadSides(0, 9.75, 9.75, 9.75).Gap(6.5).Children(func() {
-					for j, d := range f.diffs {
-						a.renderDiff(p, ps, id+"/"+strconv.Itoa(j), transcript.DiffHunk{OldString: d.OldString, NewString: d.NewString})
-					}
-				})
+				if name != labels[paths[i]] {
+					renderDiffPath(p, name)
+				}
+				for j, d := range f.diffs {
+					a.renderDiff(p, ps, id+"/"+strconv.Itoa(j), d)
+				}
 			}
 		}
+		ui.Container().FillWidth().Height(.5).Background(p.Border)
 	})
 }
 
@@ -306,28 +343,26 @@ func renderChevron(p theme.Palette, open bool, ink gfx.Color) ui.Box {
 }
 
 // renderReply draws an agent's reply, with the translation in place of it or under it.
-func (a *App) renderReply(p theme.Palette, ps *paneState, it core.ChatItem, live bool, width float32, cwd string) {
+func (a *App) renderReply(p theme.Palette, ps *paneState, b chatBlock, live bool, width float32, cwd string) {
+	it := b.items[0]
 	translation := a.translatedText(it.Text, !live && !it.Streaming)
-	switch translation.Mode {
-	case translateTranslation:
-		source := it.Text
-		if translation.Text != "" {
-			source = translation.Text
-		}
-		a.renderMarkdown(p, ps, it.ID, source, width, cwd, false)
-	case translateBilingual:
-		a.renderMarkdown(p, ps, it.ID, it.Text, width, cwd, false)
-		if translation.Text != "" {
-			a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, false)
-		}
-	default:
-		a.renderMarkdown(p, ps, it.ID, it.Text, width, cwd, false)
+	source := it.Text
+	if translation.Mode == translateTranslation && translation.Text != "" {
+		source = translation.Text
+	}
+	var files []changedFile
+	if b.end != nil {
+		files = b.end.files
+	}
+	a.renderMarkdownStyled(p, ps, it.ID, source, width, cwd, false, false, files)
+	if translation.Mode == translateBilingual && translation.Text != "" {
+		a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, false)
 	}
 }
 
 // renderMarkdown draws text as Markdown; a note is smaller and quieter.
 func (a *App) renderMarkdown(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note bool) {
-	a.renderMarkdownStyled(p, ps, key, text, width, cwd, note, false)
+	a.renderMarkdownStyled(p, ps, key, text, width, cwd, note, false, nil)
 }
 
 // markdownCache is the HTML-converted Markdown of one source.
@@ -339,23 +374,28 @@ type markdownCache struct {
 // markdownSelection is one rendered Markdown block: its layout, the selection the
 // reader made in it, and the press that may open a link.
 type markdownSelection struct {
-	app       *App
-	state     uimarkdown.State
-	selection ui.TextSelection
-	id        gfx.ID
-	width     float32
-	press     gfx.Point
-	moved     bool
-	link      int
-	menuOpen  bool
-	menuAt    gfx.Point
+	app         *App
+	cwd         string
+	changes     []changedFile
+	files       map[string]fileLink
+	state       uimarkdown.State
+	handlers    ui.Handlers
+	layoutWidth float32
+	selection   ui.TextSelection
+	id          gfx.ID
+	width       float32
+	press       gfx.Point
+	moved       bool
+	link        int
+	menuOpen    bool
+	menuAt      gfx.Point
 }
 
 func newMarkdownSelection(a *App) *markdownSelection {
 	m := &markdownSelection{app: a, link: -1}
-	m.state.Cursor = gfx.PointerCursorText
-	m.state.Pointer = m.pointer
-	m.state.Key = m.key
+	m.handlers.Cursor = gfx.PointerCursorText
+	m.handlers.Pointer = m.pointer
+	m.handlers.Key = m.key
 	return m
 }
 
@@ -364,7 +404,6 @@ func (m *markdownSelection) textLen(int) int { return m.state.TextLen() }
 func (m *markdownSelection) Height() float32 { return m.state.Height() }
 
 func (m *markdownSelection) Relayout() {
-	m.state.Relayout()
 	m.width = 0
 }
 
@@ -382,7 +421,7 @@ func (m *markdownSelection) pointer(event gfx.PointerEvent) gfx.EventResult {
 		}
 		m.press = gfx.Point{X: event.X, Y: event.Y}
 		m.moved, m.link = false, -1
-		if index, ok := m.state.LinkIndex(event.Target); ok && event.ClickCount <= 1 && event.Modifiers&gfx.ModifierShift == 0 {
+		if index, ok := event.Target.In(m.handlers.Parts()); ok && event.ClickCount <= 1 && event.Modifiers&gfx.ModifierShift == 0 {
 			m.link = index
 		}
 	case gfx.PointerMove, gfx.PointerUp:
@@ -409,7 +448,7 @@ func (m *markdownSelection) pointer(event gfx.PointerEvent) gfx.EventResult {
 		response.Focus = m.id
 	}
 	if event.Kind == gfx.PointerUp && !m.moved && m.link >= 0 && event.ClickCount <= 1 {
-		if index, ok := m.state.LinkIndex(event.Target); ok && index == m.link {
+		if index, ok := event.Target.In(m.handlers.Parts()); ok && index == m.link {
 			m.openLink(index)
 		}
 		m.link = -1
@@ -454,7 +493,12 @@ func (m *markdownSelection) copyFromMenu() {
 }
 
 func (m *markdownSelection) openLink(index int) {
-	u, err := url.Parse(m.state.Link(index))
+	dest := m.state.Link(index)
+	if file, ok := m.files[dest]; ok {
+		m.app.report(app.OpenPath(file.path))
+		return
+	}
+	u, err := url.Parse(dest)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") || (u.Scheme != "mailto" && u.Hostname() == "") {
 		return
 	}
@@ -471,7 +515,7 @@ func (m *markdownSelection) menu(items *ui.MenuItems) {
 }
 
 // renderMarkdownStyled draws text as Markdown; translated text is a little smaller and quieter.
-func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note, translated bool) {
+func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note, translated bool, files []changedFile) {
 	style, look := p.MarkdownStyle(), p.MarkdownLook()
 	style.Highlight = highlightCodeLine
 	style.Image = func(destination string) (gfx.Bitmap, bool) {
@@ -502,17 +546,18 @@ func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text str
 		ps.markdown[key] = m
 	}
 	st := &m.state
-	if st.Source != source {
+	changed := st.Source != source || m.cwd != cwd || !slices.EqualFunc(files, m.changes, func(a, b changedFile) bool { return a.path == b.path })
+	m.changes = files
+	if changed {
+		m.cwd = cwd
 		m.link = -1
 		m.menuOpen = false
 	}
 	// The height is known before the first paint, so nothing jumps.
-	stale := st.Source != source || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0 || m.width != width || ps.markdownGen[key] != a.markdownGen
+	stale := changed || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0 || m.width != width || ps.markdownGen[key] != a.markdownGen
 	st.Source, st.Style, st.Look, m.width = source, style, look, width
 	if stale && width > 0 {
-		var doc mdparser.Document
-		doc.Parse(source)
-		st.View.Layout(ui.Canvas(), style, &doc, width)
+		m.layout(ui.Canvas(), width)
 		ps.markdownGen[key] = a.markdownGen
 	}
 	if width > 0 {
@@ -520,7 +565,8 @@ func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text str
 		st.Selection = m.selection.In(0)
 	}
 	ui.Key("md-" + key)
-	control := uimarkdown.View("Message", st).FillWidth().Height(max(st.Height(), style.LineHeight))
+	control := ui.Control("Message", &m.handlers).Draw(m.draw).FillWidth().Height(max(st.Height(), style.LineHeight)).
+		EllipsisTooltip(true).EllipsisTooltipOn(ui.TooltipTop)
 	m.id = control.N().ID
 	if control.Shortcut(ui.Primary, "a") {
 		m.selectAll()

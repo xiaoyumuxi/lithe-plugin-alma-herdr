@@ -41,6 +41,7 @@ type turnEnd struct {
 type changedFile struct {
 	path     string
 	add, del int
+	write    bool
 	diffs    []transcript.DiffHunk
 }
 
@@ -175,6 +176,7 @@ func addChanges(files []changedFile, t *core.ToolCall) []changedFile {
 		}
 		f := &files[at]
 		f.diffs = append(f.diffs, d)
+		f.write = t.Name == "Write" && len(f.diffs) == 1
 		for _, l := range computeLineDiff(d.OldString, d.NewString) {
 			switch l.op {
 			case '+':

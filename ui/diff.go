@@ -38,19 +38,36 @@ func computeLineDiff(oldS, newS string) []diffLine {
 	oldLines := splitDiffLines(oldS)
 	newLines := splitDiffLines(newS)
 
-	// Guard against pathological huge diffs in LCS DP table.
-	if len(oldLines)*len(newLines) > 120_000 {
-		out := make([]diffLine, 0, len(oldLines)+len(newLines))
-		for i, l := range oldLines {
-			out = append(out, diffLine{op: '-', oldLine: i + 1, text: l})
+	// Apply the LCS budget to the changed region, even in a long file.
+	m, n := len(oldLines), len(newLines)
+	out := make([]diffLine, 0, max(m, n))
+	start := 0
+	for start < min(m, n) && oldLines[start] == newLines[start] {
+		start++
+		out = append(out, diffLine{' ', start, start, oldLines[start-1]})
+	}
+	for m > start && n > start && oldLines[m-1] == newLines[n-1] {
+		m--
+		n--
+	}
+	out = appendChanges(out, oldLines[start:m], newLines[start:n], start)
+	for i, line := range oldLines[m:] {
+		out = append(out, diffLine{' ', m + i + 1, n + i + 1, line})
+	}
+	return out
+}
+
+func appendChanges(out []diffLine, oldLines, newLines []string, offset int) []diffLine {
+	m, n := len(oldLines), len(newLines)
+	if m == 0 || n == 0 || m > 120_000/n {
+		for i, line := range oldLines {
+			out = append(out, diffLine{'-', offset + i + 1, 0, line})
 		}
-		for i, l := range newLines {
-			out = append(out, diffLine{op: '+', newLine: i + 1, text: l})
+		for i, line := range newLines {
+			out = append(out, diffLine{'+', 0, offset + i + 1, line})
 		}
 		return out
 	}
-
-	m, n := len(oldLines), len(newLines)
 	dp := make([][]int, m+1)
 	for i := range dp {
 		dp[i] = make([]int, n+1)
@@ -67,31 +84,48 @@ func computeLineDiff(oldS, newS string) []diffLine {
 		}
 	}
 
-	out := make([]diffLine, 0, m+n)
 	i, j := 0, 0
-	for i < m && j < n {
+	for i < m || j < n {
 		switch {
-		case oldLines[i] == newLines[j]:
-			out = append(out, diffLine{op: ' ', oldLine: i + 1, newLine: j + 1, text: oldLines[i]})
+		case i < m && j < n && oldLines[i] == newLines[j]:
+			out = append(out, diffLine{' ', offset + i + 1, offset + j + 1, oldLines[i]})
 			i++
 			j++
-		case dp[i+1][j] >= dp[i][j+1]:
-			out = append(out, diffLine{op: '-', oldLine: i + 1, text: oldLines[i]})
+		case j == n || i < m && dp[i+1][j] >= dp[i][j+1]:
+			out = append(out, diffLine{'-', offset + i + 1, 0, oldLines[i]})
 			i++
 		default:
-			out = append(out, diffLine{op: '+', newLine: j + 1, text: newLines[j]})
+			out = append(out, diffLine{'+', 0, offset + j + 1, newLines[j]})
 			j++
 		}
 	}
-	for i < m {
-		out = append(out, diffLine{op: '-', oldLine: i + 1, text: oldLines[i]})
-		i++
-	}
-	for j < n {
-		out = append(out, diffLine{op: '+', newLine: j + 1, text: newLines[j]})
-		j++
-	}
 	return out
+}
+
+// diffPreview keeps one adjacent nonblank context line and marks skipped gaps.
+func diffPreview(lines []diffLine) ([]diffLine, bool) {
+	const limit = 16
+	preview := make([]diffLine, 0, min(len(lines), limit))
+	last := -1
+	hidden := false
+	for i, line := range lines {
+		if line.op == ' ' {
+			adjacent := i > 0 && lines[i-1].op != ' ' || i+1 < len(lines) && lines[i+1].op != ' '
+			if !adjacent || strings.TrimSpace(line.text) == "" {
+				hidden = true
+				continue
+			}
+		}
+		if last >= 0 && last+1 < i {
+			preview = append(preview, diffLine{op: ' ', text: "…"})
+		}
+		preview = append(preview, line)
+		last = i
+		if len(preview) >= limit {
+			return preview[:limit], hidden || i+1 < len(lines)
+		}
+	}
+	return preview, hidden
 }
 
 func splitDiffLines(s string) []string {

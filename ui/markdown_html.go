@@ -220,28 +220,10 @@ func markdownHTML(source string) string {
 	}
 	lines := strings.Split(source, "\n")
 	var out []string
-	fenceOn := false
-	var fenceChar byte
-	fenceLen := 0
+	var fence markdownFence
 	for i := 0; i < len(lines); {
 		line := lines[i]
-		trimmed := strings.TrimSpace(line)
-		if fenceOn {
-			out = append(out, line)
-			if strings.HasPrefix(trimmed, strings.Repeat(string(fenceChar), fenceLen)) && strings.Trim(trimmed, string(fenceChar)) == "" {
-				fenceOn = false
-			}
-			i++
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fenceChar = trimmed[0]
-			n := 0
-			for n < len(trimmed) && trimmed[n] == fenceChar {
-				n++
-			}
-			fenceLen = n
-			fenceOn = true
+		if fence.code(line) {
 			out = append(out, line)
 			i++
 			continue
@@ -552,24 +534,9 @@ var markdownImageRe = regexp.MustCompile(`!\[(?:\\.|[^\]\\])*\]\((?:<([^>]*)>|([
 func markdownImageDestinations(text string) map[string]bool {
 	converted := markdownHTML(text)
 	var out map[string]bool
-	fenceOn := false
-	var fenceChar byte
-	fenceLen := 0
-	for _, line := range strings.Split(converted, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if fenceOn {
-			if strings.HasPrefix(trimmed, strings.Repeat(string(fenceChar), fenceLen)) && strings.Trim(trimmed, string(fenceChar)) == "" {
-				fenceOn = false
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fenceChar = trimmed[0]
-			fenceLen = 0
-			for fenceLen < len(trimmed) && trimmed[fenceLen] == fenceChar {
-				fenceLen++
-			}
-			fenceOn = true
+	var fence markdownFence
+	for line := range strings.SplitSeq(converted, "\n") {
+		if fence.code(line) {
 			continue
 		}
 		for _, m := range markdownImageRe.FindAllStringSubmatch(line, -1) {
@@ -591,3 +558,24 @@ func markdownImageDestinations(text string) map[string]bool {
 	return out
 }
 
+// markdownFence tracks the opening marker so conversion skips fenced examples.
+type markdownFence string
+
+func (f *markdownFence) code(line string) bool {
+	line = strings.TrimSpace(line)
+	if *f != "" {
+		if strings.HasPrefix(line, string(*f)) && strings.Trim(line, string((*f)[0])) == "" {
+			*f = ""
+		}
+		return true
+	}
+	if !strings.HasPrefix(line, "```") && !strings.HasPrefix(line, "~~~") {
+		return false
+	}
+	n := 3
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	*f = markdownFence(line[:n])
+	return true
+}

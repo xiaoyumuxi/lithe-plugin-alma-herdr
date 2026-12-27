@@ -19,7 +19,6 @@ const (
 	toolPadX   = 6.5
 	toolIndent = toolPadX + 11.375 + 6.5 // a tool's detail stands under its name
 	liveTail   = 4                       // steps that show while the CLI is at it
-	diffShown  = 120                     // lines of a diff before it folds
 )
 
 // renderSteps draws a run of thinking and tool calls as one line that unfolds.
@@ -210,6 +209,9 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall)
 	switch {
 	case len(diffs) > 0:
 		for i, diff := range diffs {
+			if diff.FilePath != "" {
+				renderDiffPath(p, diff.FilePath)
+			}
 			a.renderDiff(p, ps, t.ID+"/"+strconv.Itoa(i), diff)
 		}
 	case strings.TrimSpace(d.Code) != "":
@@ -261,48 +263,6 @@ func renderFields(p theme.Palette, fields []core.ToolField) {
 			})
 		}
 	})
-}
-
-// renderDiff draws a change as numbered lines, red out and green in.
-func (a *App) renderDiff(p theme.Palette, ps *paneState, key string, d transcript.DiffHunk) {
-	lines := computeLineDiff(d.OldString, d.NewString)
-	key = "diff:" + key
-	total, open := len(lines), ps.unfolded(key, false)
-	if !open {
-		lines = lines[:min(total, diffShown)]
-	}
-	ui.Column().FillWidth().MinWidth(0).Radius(theme.RadiusControl).Border(1, p.Border.WithAlpha(.6)).Background(p.Muted.WithAlpha(.4)).Clip().Children(func() {
-		if d.FilePath != "" {
-			ui.Text(d.FilePath).FontSize(theme.FontMeta).Mono().Color(p.MutedForeground).Ellipsis().FillWidth().PadSides(4.875, 8.125, 4.875, 8.125)
-			ui.Container().FillWidth().Height(1).Background(p.Border.WithAlpha(.6))
-		}
-		for _, l := range lines {
-			mark, number, ink, fill := " ", l.newLine, p.MutedForeground, gfx.Color{}
-			switch l.op {
-			case '-':
-				mark, number, ink, fill = "-", l.oldLine, p.DiffDelFg, p.DiffDelBg
-			case '+':
-				mark, ink, fill = "+", p.DiffAddFg, p.DiffAddBg
-			}
-			row := ui.Row().FillWidth().MinHeight(18).PadRight(8)
-			if fill.Alpha > 0 {
-				row.Background(fill)
-			}
-			row.Children(func() {
-				ui.Row().Width(45.5).PadRight(6.5).Justify(ui.End).Shrink(0).Children(func() {
-					ui.Text(strconv.Itoa(number) + " " + mark).FontSize(11.375).LineHeight(18).Mono().Color(ink)
-				})
-				ui.Wrap(untab(l.text)).FontSize(11.375).LineHeight(18).Mono().Color(p.Foreground).Grow(1).Shrink(1).MinWidth(0)
-			})
-		}
-	})
-	if total > diffShown {
-		more := i18n.T("herdr.prompt.showAll", "Show all {{count}} lines", "count", strconv.Itoa(total))
-		if open {
-			more = i18n.T("herdr.chat.outputLess", "Show less")
-		}
-		renderMore(p, ps, key, more, open)
-	}
 }
 
 // renderSubagent draws work given to a subagent, which stands on its own: what it
