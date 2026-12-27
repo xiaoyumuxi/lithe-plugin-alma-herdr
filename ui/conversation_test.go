@@ -200,10 +200,8 @@ func TestEarlierMessagesLoadAutomaticallyAtTop(t *testing.T) {
 	if err := sess.Scroll(gfx.ScrollEvent{X: 700, Y: 300, DeltaY: -1e6, Precise: true}); err != nil {
 		t.Fatal(err)
 	}
+	await(t, sess, "automatic history load", func() bool { return !b.ChatPage("s1", 0).HasOlder })
 	settle(t, sess)
-	if b.ChatPage("s1", 0).HasOlder {
-		t.Fatal("older messages were not read automatically")
-	}
 	if !inView(sess, "message-060") || inView(sess, "message-000") {
 		t.Fatalf("lost the place: %s", visibleMessages(sess))
 	}
