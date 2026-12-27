@@ -15,7 +15,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	uimarkdown "github.com/vivaui/viva/ui/markdown"
 	"github.com/vivaui/viva/ui/messagescroller"
 
 	"alma-herdr/catalog"
@@ -90,8 +89,9 @@ type paneState struct {
 	revealY         float32 // offset that puts a just unfolded row at the top; 0 for none
 	anchorHeight    float32 // content height before older messages were put above it
 	chatLimit       int
+	loadingOlder    bool            // an older page is being read from disk
 	folds           map[string]bool // what the user unfolded, or folded
-	markdown        map[string]*uimarkdown.State
+	markdown        map[string]*markdownSelection
 	markdownText    map[string]markdownCache // HTML converted to Markdown, by key
 	markdownGen     map[string]uint64        // image generation each Markdown view was laid out at
 	monos           map[string]*monoText
@@ -129,7 +129,7 @@ func newPaneState(sessionID string) *paneState {
 		chatLimit:     recentItems,
 		scrollToEnd:   true,
 		folds:         make(map[string]bool),
-		markdown:      make(map[string]*uimarkdown.State),
+		markdown:      make(map[string]*markdownSelection),
 		markdownText:  make(map[string]markdownCache),
 		markdownGen:   make(map[string]uint64),
 		monos:         make(map[string]*monoText),
@@ -212,8 +212,8 @@ type App struct {
 
 	panes       map[string]*paneState
 	markdownGen uint64 // bumped when a Markdown image finishes reading
-	fieldID  gfx.ID
-	chatPage *ui.Page // of the window the chat is in
+	fieldID     gfx.ID
+	chatPage    *ui.Page // of the window the chat is in
 
 	mu    sync.Mutex
 	wakes []*app.Invalidator // one for each window the views are in

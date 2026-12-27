@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/window"
 
 	"alma-herdr/core"
 	"alma-herdr/i18n"
@@ -49,6 +50,8 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 	view := &ps.term
 	if !view.bound {
 		view.bound = true
+		view.handlers.Role = gfx.RoleTerminal
+		view.handlers.Cursor = gfx.PointerCursorText
 		view.handlers.Key = func(ev gfx.KeyEvent) gfx.EventResult {
 			if pages := view.turnsPage(ev); pages != 0 {
 				view.pages += pages
@@ -61,6 +64,24 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 			view.panned, view.toEnd = false, true
 			_ = a.backend.SendTerminalKeys(sess.ID, key)
 			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		view.handlers.Text = func(window.TextInputContext) *window.TextInput {
+			return &window.TextInput{OnEvent: func(ev window.TextEvent) (window.TextState, error) {
+				switch ev.Kind {
+				case window.TextInsert, window.TextPaste:
+					if keys := terminalTextKeys(ev.Text); len(keys) > 0 {
+						view.panned, view.toEnd = false, true
+						_ = a.backend.SendTerminalKeys(sess.ID, keys...)
+					}
+				case window.TextCommandEvent:
+					key := mapTerminalCommand(ev.Command)
+					if key != "" {
+						view.panned, view.toEnd = false, true
+						_ = a.backend.SendTerminalKeys(sess.ID, key)
+					}
+				}
+				return window.TextState{}, nil
+			}}
 		}
 		view.handlers.Scroll = func(ev gfx.ScrollEvent) gfx.EventResult {
 			lines, col, row, ok := view.turnsWheel(ev)
@@ -436,6 +457,39 @@ func resolveCellColors(cell core.TerminalCell, look theme.TerminalPalette) (fg, 
 		fg = fg.WithAlpha(fg.Alpha * 0.6)
 	}
 	return fg, bg
+}
+
+func terminalTextKeys(text string) []string {
+	keys := make([]string, 0, len(text))
+	for _, r := range text {
+		switch r {
+		case ' ':
+			keys = append(keys, "space")
+		case '\n', '\r':
+			keys = append(keys, "enter")
+		case '\t':
+			keys = append(keys, "tab")
+		case '\b', 0x7f:
+			keys = append(keys, "backspace")
+		default:
+			keys = append(keys, string(r))
+		}
+	}
+	return keys
+}
+
+func mapTerminalCommand(command window.TextCommand) string {
+	switch command {
+	case window.TextDeleteBackward:
+		return "backspace"
+	case window.TextDeleteForward:
+		return "delete"
+	case window.TextInsertNewline, window.TextInsertLineBreak:
+		return "enter"
+	case window.TextInsertTab:
+		return "tab"
+	}
+	return ""
 }
 
 func mapKeyEventToTerminal(ev gfx.KeyEvent) string {
