@@ -207,7 +207,7 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 		for _, s := range a.backend.Sessions() {
 			used[s.WorkspaceID] = true
 		}
-		workspaces = slices.DeleteFunc(workspaces, func(w core.Workspace) bool { return !used[w.ID] && w.ID != a.selectedWorkspace })
+		workspaces = slices.DeleteFunc(slices.Clone(workspaces), func(w core.Workspace) bool { return !used[w.ID] && w.ID != a.selectedWorkspace })
 	}
 	if len(workspaces) > 1 {
 		ui.Text(i18n.T("herdr.sidebar.workspaces", "Workspaces")).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).
