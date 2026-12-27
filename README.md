@@ -117,5 +117,5 @@ make package   # 仅构建并打包到 dist/
 ## 致谢与许可
 
 - 本仓库代码遵循 [Apache-2.0 License](LICENSE)。
-- 界面、交互、弹窗识别规则、`catalog` 与 `assets/icon.png` 移植自 [Alma](https://github.com/yetone/alma) 的 Herdr（MIT License，Copyright (c) 2025-2026 yetone，全文见 [catalog/LICENSE.alma](catalog/LICENSE.alma)）。
+- 界面、交互、弹窗识别规则、`catalog` 与 `assets/icon.png`、`assets/icon.svg`（由原图描摹）移植自 [Alma](https://github.com/yetone/alma) 的 Herdr（MIT License，Copyright (c) 2025-2026 yetone，全文见 [catalog/LICENSE.alma](catalog/LICENSE.alma)）。
 - 其余厂商图标来自 LobeHub Icons（MIT License），线条图标来自 Lucide（ISC License）。
