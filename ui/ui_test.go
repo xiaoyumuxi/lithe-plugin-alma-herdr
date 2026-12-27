@@ -433,3 +433,19 @@ func TestDiffAndSyntaxHighlightHelpers(t *testing.T) {
 		t.Fatalf("expected >= 3 highlighted runs, got %+v", runs)
 	}
 }
+
+func TestLaunchPlainTerminal(t *testing.T) {
+	a, s := openTestSession(t, Options{Mode: theme.ModeLight})
+	click(t, s, "New chat")
+	click(t, s, "New terminal")
+	if a.ViewMode() != ViewTerminal || fields(s) != 0 || s.HasText("Chat") {
+		t.Fatalf("expected only a terminal, got %q", s.Texts())
+	}
+	if err := s.Type("pwd"); err != nil {
+		t.Fatal(err)
+	}
+	click(t, s, "Flaky deploy check")
+	if a.ViewMode() != ViewChat || fields(s) != 1 {
+		t.Fatal("must return to chat")
+	}
+}

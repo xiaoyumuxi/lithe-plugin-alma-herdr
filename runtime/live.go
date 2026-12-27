@@ -471,6 +471,9 @@ func (b *LiveBackend) CreateSession(ctx context.Context, spec core.LaunchSpec) (
 	if !spec.Agent.Valid() {
 		return core.Session{}, fmt.Errorf("runtime: unsupported agent %q", spec.Agent)
 	}
+	if spec.Agent == core.AgentShell && strings.TrimSpace(spec.InitialPrompt) != "" {
+		return core.Session{}, errors.New("a terminal cannot take a chat prompt")
+	}
 	if spec.Cwd == "" && spec.WorkspaceID != "" {
 		b.mu.RLock()
 		spec.Cwd = b.workspaces[spec.WorkspaceID].Folder
@@ -530,6 +533,13 @@ func (b *LiveBackend) CreateSession(ctx context.Context, spec core.LaunchSpec) (
 	return out, nil
 }
 
+// Repaint on terminal echo instead of waiting for the next transcript poll.
+func (b *LiveBackend) watchOutput(id string, driver pty.Driver) {
+	if term, ok := driver.(interface{ OnOutput(func()) }); ok {
+		term.OnOutput(func() { b.emit(core.SnapshotEvent{SessionID: id, Kind: "terminal"}) })
+	}
+}
+
 // launch starts the session's CLI and takes its terminal. base carries what a
 // caller asked for beyond the session's own settings (extra args, env, size).
 func (b *LiveBackend) launch(ctx context.Context, id string, base core.LaunchSpec) error {
@@ -586,6 +596,7 @@ func (b *LiveBackend) launch(ctx context.Context, id string, base core.LaunchSpe
 		return err
 	}
 
+	b.watchOutput(id, driver)
 	b.loopMu.Lock()
 	closed := b.closed
 	if !closed && b.held == nil {
@@ -634,7 +645,7 @@ func (b *LiveBackend) Connect(ctx context.Context, sessionID string) error {
 	b.mu.Lock()
 	st, ok := b.sessions[sessionID]
 	switch {
-	case !ok:
+	case !ok || st.session.Agent == core.AgentShell && st.history.state == removed:
 		b.mu.Unlock()
 		return ErrSessionNotFound
 	case st.session.External:
@@ -659,7 +670,10 @@ func (b *LiveBackend) Connect(ctx context.Context, sessionID string) error {
 			st.session.Attached = false
 			st.session.Status = core.StatusIdle
 			st.session.Activity = ""
-			if !st.live.failUnsent(sentence(err)) {
+			if st.session.Agent == core.AgentShell {
+				st.session.Status = core.StatusDisconnected
+				st.session.Activity = sentence(err)
+			} else if !st.live.failUnsent(sentence(err)) {
 				st.live.echoes = append(st.live.echoes, core.ChatItem{
 					ID:   fmt.Sprintf("failed-%d", b.nextSessID.Add(1)),
 					Kind: core.ItemNotice,
@@ -705,6 +719,10 @@ func (b *LiveBackend) SendMessage(ctx context.Context, sessionID string, text st
 	if st.session.External {
 		b.mu.Unlock()
 		return ErrRunningElsewhere
+	}
+	if !st.session.Agent.HasChat() {
+		b.mu.Unlock()
+		return errors.New("a terminal cannot take a chat message")
 	}
 	now := time.Now()
 	echoID := fmt.Sprintf("echo-%d", b.nextSessID.Add(1))

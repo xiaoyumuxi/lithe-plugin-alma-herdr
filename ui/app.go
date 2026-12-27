@@ -163,9 +163,10 @@ type App struct {
 	palette   theme.Palette
 	vivaTheme gfx.Theme
 
-	place     Place   // where the one chat is, or was last
-	chatWidth float32 // of the chat as it is painted
-	chatAway  bool    // the window with the chat is out of sight
+	place     Place    // where the one chat is, or was last
+	panel     gfx.Rect // host bounds while drawing an embedded view
+	chatWidth float32  // of the chat as it is painted
+	chatAway  bool     // the window with the chat is out of sight
 
 	selectedWorkspace string // "" means All
 	activeSessionID   string
@@ -186,6 +187,7 @@ type App struct {
 	tip, tipNext    titleTip
 	rowPermID       string // the row whose permission panel is open, or was last
 	rowPermOpen     bool
+	rowPermAbove    bool
 	listMenuOpen    bool
 	undone          undoneNotice
 	quota           quotaGlance
@@ -332,7 +334,12 @@ func (a *App) SelectSession(id string) {
 }
 
 // ViewMode returns whether Chat or Terminal view is active.
-func (a *App) ViewMode() ViewMode { return a.viewMode }
+func (a *App) ViewMode() ViewMode {
+	if sess, ok := a.backend.Session(a.activeSessionID); ok && sess.Agent == core.AgentShell {
+		return ViewTerminal
+	}
+	return a.viewMode
+}
 
 // SetViewMode switches between ViewChat and ViewTerminal.
 func (a *App) SetViewMode(mode ViewMode) {
@@ -460,7 +467,7 @@ func (a *App) handleGlobalScroll(ev gfx.ScrollEvent) gfx.EventResult {
 		a.viewer.scroll(ev)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if a.viewMode != ViewChat {
+	if a.ViewMode() != ViewChat {
 		return gfx.EventResult{}
 	}
 	sess, ok := a.activeSession()
@@ -505,6 +512,9 @@ type launchFailure struct {
 func formatLaunchFailure(agent core.AgentKind, err error) *launchFailure {
 	raw := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(raw)
+	if agent == core.AgentShell {
+		return &launchFailure{agent: agent, title: i18n.T("lithe.launch.failed", "Could not start {{name}}", "name", i18n.T("herdr.pane.screen", "Terminal")), detail: raw}
+	}
 	if errors.Is(err, os.ErrNotExist) ||
 		strings.Contains(lower, "no such file or directory") ||
 		strings.Contains(lower, "executable file not found") ||
@@ -592,11 +602,14 @@ func (a *App) launchSession(agent core.AgentKind) {
 			wsID = workspaces[0].ID
 		}
 	}
-	sess, err := a.backend.CreateSession(context.Background(), core.LaunchSpec{
-		Agent:       agent,
-		WorkspaceID: wsID,
-		Cwd:         a.opts.Workspace,
-	})
+	spec := core.LaunchSpec{Agent: agent, WorkspaceID: wsID, Cwd: a.opts.Workspace}
+	if agent == core.AgentShell {
+		spec.Title = i18n.T("herdr.pane.screen", "Terminal")
+		if wsID != "" {
+			spec.Cwd = "" // resolve the selected folder in the backend
+		}
+	}
+	sess, err := a.backend.CreateSession(context.Background(), spec)
 	a.launcherOpen = false
 	if err != nil {
 		a.launchErr = formatLaunchFailure(agent, err)

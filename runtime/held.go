@@ -67,6 +67,7 @@ func (b *LiveBackend) restoreHeld(ctx context.Context, records []hc.Record) {
 			continue
 		}
 		term := b.held.Attach(ctx, agent, r, colors, 120, 36)
+		b.watchOutput(id, term)
 		st := newSessionState(core.Session{
 			ID: id, SessionID: l["conversation"], Agent: agent, Cwd: cwd,
 			WorkspaceID: b.ensureWorkspace(cwd, ""), LastActive: r.Created(),

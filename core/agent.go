@@ -8,10 +8,11 @@ package core
 
 import "strings"
 
-// AgentKind identifies one of the 5 supported coding CLI agents.
+// AgentKind identifies a coding CLI or a plain shell.
 type AgentKind string
 
 const (
+	AgentShell  AgentKind = "shell"
 	AgentClaude AgentKind = "claude" // Claude Code
 	AgentCodex  AgentKind = "codex"  // OpenAI Codex CLI
 	AgentAgy    AgentKind = "agy"    // Antigravity CLI
@@ -48,10 +49,10 @@ func ParseAgentKind(raw string) (AgentKind, bool) {
 	}
 }
 
-// Valid reports whether a is one of the 5 supported agents.
+// Valid reports whether a is a supported session kind.
 func (a AgentKind) Valid() bool {
 	switch a {
-	case AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp:
+	case AgentShell, AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp:
 		return true
 	default:
 		return false
@@ -61,6 +62,8 @@ func (a AgentKind) Valid() bool {
 // DisplayName returns the human-readable agent name for headers and menus.
 func (a AgentKind) DisplayName() string {
 	switch a {
+	case AgentShell:
+		return "Terminal"
 	case AgentClaude:
 		return "Claude"
 	case AgentCodex:
@@ -117,7 +120,7 @@ func (a AgentKind) Command() string {
 
 // HasChat reports whether this agent produces a structured chat transcript.
 func (a AgentKind) HasChat() bool {
-	return a.Valid()
+	return a.Valid() && a != AgentShell
 }
 
 // PermissionModes lists the permission tiers this CLI can be started in, from
@@ -152,5 +155,5 @@ func (a AgentKind) SupportsPermissionMode() bool {
 
 // SupportsResume reports whether the agent supports restarting/resuming a session by ID.
 func (a AgentKind) SupportsResume() bool {
-	return a.Valid()
+	return a.HasChat()
 }

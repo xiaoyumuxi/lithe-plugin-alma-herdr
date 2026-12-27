@@ -29,6 +29,13 @@ func (b *screenBackend) ResizeTerminal(_ string, cols, rows int) error {
 	return b.term.Resize(cols, rows)
 }
 
+func (b *screenBackend) SendTerminalText(_ string, text string, paste bool) error {
+	if paste {
+		return b.term.SendText(text)
+	}
+	return b.term.Type(text)
+}
+
 func (b *screenBackend) SendTerminalKeys(_ string, keys ...string) error {
 	return b.term.SendKeys(keys...)
 }

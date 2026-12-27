@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	rowOn      = 0.065 // of the ink, under the open row
-	rowQuiet   = 0.55  // the opacity of a row in a quiet section
-	rowMark    = 11
-	rowClock   = 10.5
-	rowTimeInk = theme.FontMeta
+	rowOn          = 0.065 // of the ink, under the open row
+	rowQuiet       = 0.55  // the opacity of a row in a quiet section
+	rowMark        = 11
+	rowClock       = 10.5
+	rowTimeInk     = theme.FontMeta
+	rowActionWidth = 18
+	rowActionGap   = 2
 )
 
 // renderRows draws a section. A quiet one holds what there is nothing to be done
@@ -49,6 +51,10 @@ func (a *App) renderRows(p theme.Palette, list []core.Session, quiet bool, now t
 func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing float32, now time.Time) {
 	active := s.ID == a.activeSessionID
 	hovered := a.hoveredRow == s.ID
+	// Only rows with hover actions need the extra room to keep the shield still.
+	if a.canPutAway() && !s.NeedsAttention() && s.Status != core.StatusWorking {
+		trailing = max(trailing, 2*rowActionWidth+rowActionGap)
+	}
 	ui.Key("row-" + s.ID)
 	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().Height(theme.RowHeight).PadX(8).Gap(9).Radius(theme.RadiusRow).
 		Items(ui.Center)
@@ -82,7 +88,7 @@ func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing fl
 			ui.Icon(iconPencil).Size(12, 12).Color(p.MutedForeground.WithAlpha(.7)).Shrink(0)
 		}
 		if canSwitchPermission(s) {
-			taken = a.renderRowPermission(p, s) || taken
+			taken = a.renderRowPermission(p, s, row) || taken
 		}
 		ui.Row().MinWidth(trailing).Items(ui.Center).Justify(ui.End).Gap(5).Shrink(0).Children(func() {
 			taken = a.renderRowEnd(p, s, hovered, now) || taken
@@ -151,14 +157,14 @@ func (a *App) canPutAway() bool {
 
 func (a *App) renderRowActions(p theme.Palette, s core.Session) (clicked bool) {
 	action := func(label string, icon gfx.Icon, size float32, over gfx.Color) bool {
-		b := ui.ButtonBase(label+" "+s.DisplayTitle()).Size(18, 22).Radius(theme.RadiusControl).Center().Shrink(0)
+		b := ui.ButtonBase(label+" "+s.DisplayTitle()).Size(rowActionWidth, 22).Radius(theme.RadiusControl).Center().Shrink(0)
 		a.tipOn(b, label)
 		return b.Children(func() {
 			ui.Icon(icon).Size(size, size).Color(p.MutedForeground.WithAlpha(.55)).StateFrom(b).Hover(ui.Look{}.Color(over))
 		}).Clicked()
 	}
-	ui.Row().Items(ui.Center).Gap(2).Shrink(0).Children(func() {
-		if action(i18n.T("herdr.menu.archive", "Archive"), iconArchive, 13, p.Foreground) {
+	ui.Row().Items(ui.Center).Gap(rowActionGap).Shrink(0).Children(func() {
+		if s.Agent.HasChat() && action(i18n.T("herdr.menu.archive", "Archive"), iconArchive, 13, p.Foreground) {
 			clicked = true
 			a.archiveSession(s.ID, true)
 		}
@@ -179,7 +185,7 @@ func (a *App) askDelete(id string) {
 
 // renderRowPermission draws the shield that shows the permission tier and
 // switches it, and reports a click.
-func (a *App) renderRowPermission(p theme.Palette, s core.Session) bool {
+func (a *App) renderRowPermission(p theme.Palette, s core.Session, row ui.Box) bool {
 	mode := s.EffectivePermissionMode()
 	open := a.rowPermOpen && a.rowPermID == s.ID
 	ui.Key("perm-row-" + s.ID)
@@ -200,7 +206,22 @@ func (a *App) renderRowPermission(p theme.Palette, s core.Session) bool {
 		a.rowPermOpen, a.rowPermID = !open, s.ID
 	}
 	if a.rowPermID == s.ID {
-		a.permissionPopover(p, b, &a.rowPermOpen, style.PopoverRight, s)
+		anchor, side := b, style.PopoverRight
+		if a.panel.Width > 0 {
+			// Viva flips at the window edges. The host clips this view at the panel edges.
+			anchor, side = row, style.PopoverBottom
+			if a.rowPermAbove {
+				side = style.PopoverTop
+			}
+			b.Draw(func(d *ui.DrawContext) {
+				above := d.Rect.Y+d.Rect.Height/2 > a.panel.Y+a.panel.Height/2
+				if above != a.rowPermAbove {
+					a.rowPermAbove = above
+					d.Canvas.RequestFrame()
+				}
+			})
+		}
+		a.permissionPopover(p, anchor, &a.rowPermOpen, side, s)
 	}
 	return clicked
 }
@@ -326,13 +347,15 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 		mode := s.EffectivePermissionMode()
 		m.Sub(i18n.T("herdr.permission.title", "Permission mode"), func(m *ui.MenuItems) {
 			for _, to := range s.Agent.PermissionModes() {
-				if m.Item(permLabel(to)).Icon(permIcon(to)).Checked(to == mode).Clicked() && to != mode {
+				if m.Item(permLabel(to)).Icon(permIcon(to)).Checked(to == mode).Disabled(permissionBusy(s)).Clicked() && to != mode {
 					a.setPermission(s.ID, to)
 				}
 			}
 		}).Icon(permIcon(mode))
 	}
-	a.snoozeMenu(m, s)
+	if s.Agent.HasChat() {
+		a.snoozeMenu(m, s)
+	}
 	if pr := s.PullRequest; pr != nil {
 		m.Separator()
 		if m.Item(i18n.T("herdr.pr.open", "Open PR #{{number}}", "number", strconv.Itoa(pr.Number))).Icon(iconPullRequest).Clicked() {
@@ -346,7 +369,7 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 	}
 	if a.canPutAway() {
 		m.Separator()
-		if m.Item(i18n.T("herdr.menu.archive", "Archive")).Icon(iconArchive).Clicked() {
+		if s.Agent.HasChat() && m.Item(i18n.T("herdr.menu.archive", "Archive")).Icon(iconArchive).Clicked() {
 			a.archiveSession(s.ID, true)
 		}
 		if m.Item(i18n.T("herdr.menu.delete", "Delete…")).Icon(iconTrash).Destructive().Clicked() {
@@ -368,7 +391,11 @@ func (a *App) renderDeleteQuestion(p theme.Palette, s core.Session) {
 	ui.Key("delete-" + s.ID)
 	ui.Column().FillWidth().PadSides(8, 8, 8, 10).Gap(7).MarginY(2).Radius(theme.RadiusRow).
 		Background(p.Destructive.WithAlpha(0.07)).Children(func() {
-		ui.Wrap(i18n.T("lithe.delete.ask", "Remove this conversation from the list? What the CLI saved stays on disk.")).
+		question := i18n.T("lithe.delete.ask", "Remove this conversation from the list? What the CLI saved stays on disk.")
+		if s.Agent == core.AgentShell {
+			question = i18n.T("lithe.terminal.close", "Close this terminal and stop its running processes?")
+		}
+		ui.Wrap(question).
 			FontSize(theme.FontSub).LineHeight(16).Color(p.Foreground)
 		ui.Row().FillWidth().Gap(6).Justify(ui.End).Children(func() {
 			if textButton(p, i18n.T("common.cancel", "Cancel"), false).Clicked() {

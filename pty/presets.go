@@ -2,6 +2,8 @@ package pty
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +70,11 @@ func flagValue(flag string) func(string) []string {
 }
 
 var presets = map[core.AgentKind]LaunchPreset{
+	core.AgentShell: {
+		Agent:       core.AgentShell,
+		DisplayName: "Terminal",
+		DefaultEnv:  []string{"TERM=xterm-256color", "COLORTERM=truecolor"},
+	},
 	core.AgentClaude: {
 		Agent:       core.AgentClaude,
 		DisplayName: "Claude Code",
@@ -152,7 +159,26 @@ func SupportedAgents() []core.AgentKind {
 // PresetFor returns the launch preset for the given agent kind.
 func PresetFor(agent core.AgentKind) (LaunchPreset, bool) {
 	p, ok := presets[agent]
+	if agent == core.AgentShell {
+		p.Binary = defaultShell()
+	}
 	return p, ok
+}
+
+func defaultShell() string {
+	if runtime.GOOS == "windows" {
+		if shell := os.Getenv("ComSpec"); filepath.IsAbs(shell) {
+			return shell
+		}
+		return "cmd.exe"
+	}
+	if shell := os.Getenv("SHELL"); filepath.IsAbs(shell) {
+		return shell
+	}
+	if runtime.GOOS == "darwin" {
+		return "/bin/zsh"
+	}
+	return "/bin/sh"
 }
 
 // BuildCommand resolves a LaunchConfig into the concrete executable, argument

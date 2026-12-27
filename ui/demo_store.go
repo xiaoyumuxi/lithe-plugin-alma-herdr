@@ -1240,25 +1240,29 @@ func (d *DemoStore) CreateSession(_ context.Context, spec core.LaunchSpec) (core
 		},
 	}
 	d.sessions = append([]core.Session{sess}, d.sessions...)
-	d.chats[id] = []core.ChatItem{
-		{
-			ID:   fmt.Sprintf("new-notice-%d", d.nextSeq),
-			Kind: core.ItemNotice,
-			Text: fmt.Sprintf("Started %s in %s", agent.DisplayName(), core.ShortCwd(cwd)),
-			Time: now,
-		},
+	if agent == core.AgentShell {
+		d.terminals[id] = makeDemoTerminal(agent, core.ShortCwd(cwd), []string{"$ "}, 0, 2)
+	} else {
+		d.chats[id] = []core.ChatItem{
+			{
+				ID:   fmt.Sprintf("new-notice-%d", d.nextSeq),
+				Kind: core.ItemNotice,
+				Text: fmt.Sprintf("Started %s in %s", agent.DisplayName(), core.ShortCwd(cwd)),
+				Time: now,
+			},
+		}
+		d.terminals[id] = makeDemoTerminal(
+			agent,
+			core.ShortCwd(cwd),
+			[]string{
+				fmt.Sprintf("%s · %s (%s effort) · %s", agent.DisplayName(), core.ModelDisplayName(model), effort, core.ShortCwd(cwd)),
+				"──────────────────────────────────────────────────────────────────────────────",
+				"Ready. Type a prompt or switch back to Chat view.",
+				"❯ ",
+			},
+			3, 2,
+		)
 	}
-	d.terminals[id] = makeDemoTerminal(
-		agent,
-		core.ShortCwd(cwd),
-		[]string{
-			fmt.Sprintf("%s · %s (%s effort) · %s", agent.DisplayName(), core.ModelDisplayName(model), effort, core.ShortCwd(cwd)),
-			"──────────────────────────────────────────────────────────────────────────────",
-			"Ready. Type a prompt or switch back to Chat view.",
-			"❯ ",
-		},
-		3, 2,
-	)
 	d.mu.Unlock()
 	d.notify(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
 	return sess, nil
@@ -1338,6 +1342,10 @@ func (d *DemoStore) ResizeTerminal(sessionID string, cols, rows int) error {
 
 // SetTerminalColors does nothing: the terminals are made up.
 func (d *DemoStore) SetTerminalColors(core.TerminalColors) {}
+
+func (d *DemoStore) SendTerminalText(sessionID, text string, paste bool) error {
+	return d.SendTerminalKeys(sessionID, text)
+}
 
 func (d *DemoStore) SendTerminalKeys(sessionID string, keys ...string) error {
 	if len(keys) == 0 {

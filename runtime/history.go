@@ -136,9 +136,38 @@ func (b *LiveBackend) SetArchived(id string, archive bool) error {
 	return b.changeHistory(id, "")
 }
 
-// DeleteSession removes the conversation from Alma history, not from the CLI.
+// DeleteSession hides a conversation. A plain terminal has no transcript to
+// hide, so removing it ends its process, including when held by the daemon.
 func (b *LiveBackend) DeleteSession(id string) error {
-	return b.changeHistory(id, removed)
+	b.mu.Lock()
+	st := b.sessions[id]
+	if st == nil || st.session.Agent != core.AgentShell {
+		b.mu.Unlock()
+		return b.changeHistory(id, removed)
+	}
+	if st.session.Connecting || st.driver == nil || st.history.state == removed {
+		b.mu.Unlock()
+		return ErrTurnRunning
+	}
+	st.history.state = removed
+	driver := st.driver
+	b.mu.Unlock()
+
+	var err error
+	if b.held != nil {
+		err = driver.Close()
+	} else {
+		err = b.ptyMgr.Stop(id)
+	}
+	b.mu.Lock()
+	if err == nil {
+		delete(b.sessions, id)
+	} else {
+		st.history.state = ""
+	}
+	b.mu.Unlock()
+	b.emit(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
+	return err
 }
 
 func (b *LiveBackend) changeHistory(id, state string) error {

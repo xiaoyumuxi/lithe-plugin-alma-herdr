@@ -35,10 +35,9 @@ type Session struct {
 
 	writeMu sync.Mutex
 
-	mu       sync.Mutex
-	closed   bool
-	waitErr  error
-	onOutput func()
+	mu      sync.Mutex
+	closed  bool
+	waitErr error
 }
 
 var _ core.PaneDriver = (*Session)(nil)
@@ -94,12 +93,7 @@ func (s *Session) readLoop() {
 				// writer, and the program may wait for this loop to read.
 				go func() { _ = s.WriteRaw(answer) }()
 			}
-			s.mu.Lock()
-			cb := s.onOutput
-			s.mu.Unlock()
-			if cb != nil {
-				cb()
-			}
+			s.OutputReady()
 		}
 		if err != nil {
 			break // the program ended, which not every system tells as io.EOF
@@ -111,13 +105,6 @@ func (s *Session) readLoop() {
 	s.waitErr = err
 	s.mu.Unlock()
 	s.SetExited()
-}
-
-// OnOutput registers a callback invoked whenever new bytes update the screen.
-func (s *Session) OnOutput(fn func()) {
-	s.mu.Lock()
-	s.onOutput = fn
-	s.mu.Unlock()
 }
 
 // PID returns the program's process ID.

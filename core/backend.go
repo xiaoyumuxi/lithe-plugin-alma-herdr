@@ -160,6 +160,7 @@ type Backend interface {
 	SetModel(ctx context.Context, sessionID string, model, effort string) error
 	ResizeTerminal(sessionID string, cols, rows int) error
 	SendTerminalKeys(sessionID string, keys ...string) error
+	SendTerminalText(sessionID, text string, paste bool) error
 	// TurnTerminalWheel gives the wheel to a program that takes it, over the cell
 	// col, row counted from 1: lines down, or up when negative.
 	TurnTerminalWheel(sessionID string, lines, col, row int) error

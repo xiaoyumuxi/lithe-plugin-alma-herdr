@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
@@ -17,11 +18,13 @@ import (
 // termView is how the terminal of one conversation is looked at.
 type termView struct {
 	handlers ui.Handlers
+	preedit  window.TextState
 	bound    bool
 	cols     int // what the program was told
 	rows     int
 
 	grid    terminalGrid // as last painted
+	caret   gfx.Rect     // IME preedit position
 	origin  gfx.Rect     // the first cell, in the window
 	above   int          // lines above the screen
 	first   int          // the number of the first of them
@@ -47,11 +50,33 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 		a.renderNoTerminal(p, sess)
 		return
 	}
+	if sess.Agent == core.AgentShell && sess.Status == core.StatusDisconnected {
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).PadX(12).Children(func() {
+			status := i18n.T("lithe.terminal.exited", "Terminal exited")
+			if sess.Activity != "" {
+				status = sess.Activity
+			}
+			ui.Text(status).Color(p.MutedForeground).Ellipsis().Shrink(1).MinWidth(0)
+			if ui.Button(i18n.T("lithe.terminal.new", "New terminal")).Clicked() {
+				a.report(a.backend.Connect(context.Background(), sess.ID))
+			}
+		})
+	}
 	view := &ps.term
 	if !view.bound {
 		view.bound = true
 		view.handlers.Role = gfx.RoleTerminal
 		view.handlers.Cursor = gfx.PointerCursorText
+		view.handlers.Text = func(window.TextInputContext) *window.TextInput {
+			return &window.TextInput{
+				Bounds:   view.caret,
+				FontSize: view.grid.font,
+				State:    view.preedit,
+				OnEvent: func(ev window.TextEvent) (window.TextState, error) {
+					return a.terminalText(sess.ID, view, ev), nil
+				},
+			}
+		}
 		view.handlers.Key = func(ev gfx.KeyEvent) gfx.EventResult {
 			if pages := view.turnsPage(ev); pages != 0 {
 				view.pages += pages
@@ -62,26 +87,8 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 				return gfx.EventResult{}
 			}
 			view.panned, view.toEnd = false, true
-			_ = a.backend.SendTerminalKeys(sess.ID, key)
+			a.report(a.backend.SendTerminalKeys(sess.ID, key))
 			return gfx.EventResult{Handled: true, Repaint: true}
-		}
-		view.handlers.Text = func(window.TextInputContext) *window.TextInput {
-			return &window.TextInput{OnEvent: func(ev window.TextEvent) (window.TextState, error) {
-				switch ev.Kind {
-				case window.TextInsert, window.TextPaste:
-					if keys := terminalTextKeys(ev.Text); len(keys) > 0 {
-						view.panned, view.toEnd = false, true
-						_ = a.backend.SendTerminalKeys(sess.ID, keys...)
-					}
-				case window.TextCommandEvent:
-					key := mapTerminalCommand(ev.Command)
-					if key != "" {
-						view.panned, view.toEnd = false, true
-						_ = a.backend.SendTerminalKeys(sess.ID, key)
-					}
-				}
-				return window.TextState{}, nil
-			}}
 		}
 		view.handlers.Scroll = func(ev gfx.ScrollEvent) gfx.EventResult {
 			lines, col, row, ok := view.turnsWheel(ev)
@@ -113,11 +120,41 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 				Children(func() {
 					// The control is around what scrolls: inside, moving the focus to it
 					// would scroll to its first line.
-					ui.Control("Terminal", &view.handlers).Fill().Children(func() {
+					ui.Control("Terminal", &view.handlers).AutoFocus().Fill().Children(func() {
 						a.renderTerminalLines(p, sess, view, snap)
 					})
+					a.renderNotice(p, 0)
 				})
 		})
+}
+
+// Keep marked text local until the input method commits it to the PTY.
+func (a *App) terminalText(id string, view *termView, ev window.TextEvent) window.TextState {
+	switch ev.Kind {
+	case window.TextSetMarked:
+		view.preedit = window.TextState{
+			Value:       ev.Text,
+			Selection:   ev.MarkedSelection,
+			Composition: window.TextRange{End: len([]rune(ev.Text))},
+			Composing:   ev.Text != "",
+		}
+	case window.TextUnmark, window.TextCancelComposition:
+		view.preedit = window.TextState{}
+	case window.TextInsert, window.TextPaste:
+		view.preedit = window.TextState{}
+		if ev.Text != "" {
+			view.panned, view.toEnd = false, true
+			a.report(a.backend.SendTerminalText(id, ev.Text, ev.Kind == window.TextPaste))
+			return window.TextState{Redraw: true}
+		}
+	case window.TextCommandEvent:
+		if key := mapTerminalCommand(ev.Command); key != "" && !view.preedit.Composing {
+			view.panned, view.toEnd = false, true
+			a.report(a.backend.SendTerminalKeys(id, key))
+			return window.TextState{Redraw: true}
+		}
+	}
+	return view.preedit
 }
 
 func (a *App) renderTerminalLines(p theme.Palette, sess core.Session, view *termView, snap core.TerminalSnapshot) {
@@ -157,6 +194,11 @@ func (a *App) renderTerminalLines(p theme.Palette, sess core.Session, view *term
 			}
 			view.grid, view.atTop, view.atEnd = grid, scroll.Offset <= 0.5, scroll.AtEnd()
 			view.origin = gfx.Rect{X: d.Rect.X + termPadX, Y: d.Rect.Y + termPadY}
+			view.caret = gfx.Rect{
+				X:     view.origin.X + float32(snap.CursorCol)*grid.cellW,
+				Y:     view.origin.Y + float32(snap.Above+snap.CursorRow)*grid.line,
+				Width: grid.cellW, Height: grid.line,
+			}
 			grid.paint(d.Canvas, view.origin, snap, rows, func(from, count int) [][]core.TerminalCell {
 				return a.backend.TerminalHistory(sess.ID, snap.AboveFirst+from, count)
 			})
@@ -306,11 +348,18 @@ func (g terminalGrid) clampPan(pan float32, cols int) float32 {
 
 // fitTerminal gives the CLI's terminal the size of the area it is drawn in.
 func (a *App) fitTerminal(g terminalGrid, sess core.Session, view *termView) {
-	if !sess.Attached || g.room.Width <= 0 {
+	if !sess.Attached {
+		view.cols, view.rows = 0, 0
+		return
+	}
+	if g.room.Width <= 0 || g.room.Height <= 0 {
 		return
 	}
 	cols := max(termLeastCols, int(g.width()/g.cellW))
 	rows := max(termLeastRows, g.height())
+	if sess.Agent == core.AgentShell {
+		cols, rows = max(1, int(g.width()/g.cellW)), max(1, g.height())
+	}
 	if cols == view.cols && rows == view.rows {
 		return
 	}
@@ -459,25 +508,6 @@ func resolveCellColors(cell core.TerminalCell, look theme.TerminalPalette) (fg, 
 	return fg, bg
 }
 
-func terminalTextKeys(text string) []string {
-	keys := make([]string, 0, len(text))
-	for _, r := range text {
-		switch r {
-		case ' ':
-			keys = append(keys, "space")
-		case '\n', '\r':
-			keys = append(keys, "enter")
-		case '\t':
-			keys = append(keys, "tab")
-		case '\b', 0x7f:
-			keys = append(keys, "backspace")
-		default:
-			keys = append(keys, string(r))
-		}
-	}
-	return keys
-}
-
 func mapTerminalCommand(command window.TextCommand) string {
 	switch command {
 	case window.TextDeleteBackward:
@@ -493,8 +523,28 @@ func mapTerminalCommand(command window.TextCommand) string {
 }
 
 func mapKeyEventToTerminal(ev gfx.KeyEvent) string {
-	if ev.Modifiers&gfx.ModifierControl != 0 && ev.Text != "" {
-		return "ctrl+" + strings.ToLower(ev.Text)
+	if ev.Release || ev.Modifiers&gfx.ModifierMeta != 0 {
+		return ""
+	}
+	key := terminalKeyName(ev)
+	if key == "" {
+		return ""
+	}
+	if ev.Modifiers&gfx.ModifierShift != 0 {
+		key = "shift+" + key
+	}
+	if ev.Modifiers&gfx.ModifierAlt != 0 {
+		key = "alt+" + key
+	}
+	if ev.Modifiers&gfx.ModifierControl != 0 {
+		key = "ctrl+" + key
+	}
+	return key
+}
+
+func terminalKeyName(ev gfx.KeyEvent) string {
+	if ev.Key >= gfx.KeyF1 && ev.Key <= gfx.KeyF12 {
+		return "f" + strconv.Itoa(int(ev.Key-gfx.KeyF1)+1)
 	}
 	switch ev.Key {
 	case gfx.KeyEnter:
@@ -523,11 +573,13 @@ func mapKeyEventToTerminal(ev gfx.KeyEvent) string {
 		return "home"
 	case gfx.KeyEnd:
 		return "end"
+	case gfx.KeyInsert:
+		return "insert"
 	case gfx.KeyDelete:
 		return "delete"
 	}
-	if ev.Text != "" {
-		return ev.Text
+	if ev.Modifiers&(gfx.ModifierControl|gfx.ModifierAlt) != 0 {
+		return strings.ToLower(ev.Text)
 	}
 	return ""
 }
