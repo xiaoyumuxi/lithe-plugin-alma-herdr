@@ -145,3 +145,25 @@ func TestParsePullRequest(t *testing.T) {
 		t.Fatal("took the pull request of another branch")
 	}
 }
+
+func TestPullRequestBranchTracksWorktree(t *testing.T) {
+	f := Folder{Landed: core.Landed{Branch: "feat/new", Base: "origin/main"}}
+	for _, tc := range []struct {
+		recorded string
+		attached bool
+		want     string
+	}{
+		{"main", true, "feat/new"},
+		{"feat/old", true, "feat/new"},
+		{"feat/old", false, "feat/old"},
+		{"main", false, "main"},
+		{"", false, "feat/new"},
+	} {
+		if got := f.SessionBranch(tc.recorded, tc.attached); got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
+		}
+	}
+	if d := (pullRequest{}).keep(); d > time.Minute {
+		t.Errorf("new PR hidden for %s", d)
+	}
+}

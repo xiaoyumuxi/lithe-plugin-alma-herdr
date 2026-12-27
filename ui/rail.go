@@ -47,7 +47,6 @@ type railState struct {
 	read  int    // the first turn whose message is among the items
 	lead  bool   // the items begin amid a turn
 
-	marks  []railMark         // the messages that are declared
 	tops   map[string]float32 // where they were last painted, in the content
 	at     int                // the turn the pointer is on, or was last
 	open   bool
@@ -69,12 +68,6 @@ type railState struct {
 type railTurn struct {
 	core.ChatTurn
 	mark float32
-}
-
-// railMark is the message of a turn.
-type railMark struct {
-	id  string
-	box ui.Box
 }
 
 // letGo ends what the rail does by itself: the reader scrolls.
@@ -274,7 +267,7 @@ func (r *railState) current(ps *paneState) int {
 
 // renderRail draws the rail over the end of the chat; right is how far from its
 // edge.
-func (a *App) renderRail(p theme.Palette, ps *paneState, sess core.Session, right float32) {
+func (a *App) renderRail(p theme.Palette, ps *paneState, sess core.Session, marks map[string]ui.Box, right float32) {
 	r, canvas := &ps.rail, ui.Canvas()
 	view := ps.scroller.ViewportHeight()
 	if view <= 0 {
@@ -307,14 +300,13 @@ func (a *App) renderRail(p theme.Palette, ps *paneState, sess core.Session, righ
 	track := ui.Container().Absolute().Right(right).Top(top).Size(railTrack, height).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 	track.Draw(func(d *ui.DrawContext) {
 		r.bounds = d.Rect
-		// Where the messages are is known now that they are laid out.
 		start := ps.scroller.SettledOffset() - ps.scroller.Geometry().Viewport.Y
 		if r.tops == nil {
 			r.tops = map[string]float32{}
 		}
 		clear(r.tops)
-		for _, m := range r.marks {
-			r.tops[m.id] = m.box.Rect().Y + start
+		for id, zone := range marks {
+			r.tops[id] = zone.Rect().Y + start
 		}
 		if r.current(ps) != current {
 			d.Canvas.RequestFrame()

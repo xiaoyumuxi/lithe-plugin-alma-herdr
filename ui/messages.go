@@ -29,13 +29,13 @@ const (
 )
 
 // renderBlock draws one block of the chat, which is width wide.
-func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b chatBlock, live bool, width float32) {
+func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b chatBlock, live bool, width float32, marks map[string]ui.Box) {
 	ui.Key("block-" + b.key())
 	// The gap below is the block's, so that the actions of a turn stay while the
 	// pointer crosses it.
 	zone := ui.Column().FillWidth().MinWidth(0).PadBottom(groupGap).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 	if first := b.items[0]; first.Kind == core.ItemUser && !first.Queued {
-		ps.rail.marks = append(ps.rail.marks, railMark{id: first.ID, box: zone})
+		marks[first.ID] = zone
 	}
 	cwd := sessionCwd(sess)
 	zone.Children(func() {
