@@ -195,6 +195,7 @@ func TestQuotaAtTheFootOfTheList(t *testing.T) {
 	}
 
 	press()
+	await(t, sess, "refresh button after reopening", func() bool { return hasHit(sess, "Refresh") })
 	click(t, sess, "Refresh")
 	await(t, sess, "new figures", func() bool { return store.refreshed.Load() == 1 && !a.quota.busy })
 
