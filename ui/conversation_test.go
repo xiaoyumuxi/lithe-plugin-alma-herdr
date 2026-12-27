@@ -195,6 +195,20 @@ func visibleMessages(sess *headless.Session) string {
 	return strings.Join(out, " ")
 }
 
+func TestEarlierMessagesLoadAutomaticallyAtTop(t *testing.T) {
+	b, sess := openScripted(t, 120, func(b *scriptedBackend) { b.loaded = 60 })
+	if err := sess.Scroll(gfx.ScrollEvent{X: 700, Y: 300, DeltaY: -1e6, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, sess)
+	if b.ChatPage("s1", 0).HasOlder {
+		t.Fatal("older messages were not read automatically")
+	}
+	if !inView(sess, "message-060") || inView(sess, "message-000") {
+		t.Fatalf("lost the place: %s", visibleMessages(sess))
+	}
+}
+
 func TestLoadEarlierFromDiskKeepsPlace(t *testing.T) {
 	b, sess := openScripted(t, 60, func(b *scriptedBackend) { b.loaded = 56 })
 	first := "message-056"

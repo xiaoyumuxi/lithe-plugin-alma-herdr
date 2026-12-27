@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"hash/maphash"
 	"strings"
@@ -75,6 +76,10 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	if ps.anchorHeight > 0 && contentH > ps.anchorHeight {
 		ps.scroller.Offset = ps.scroller.SettledOffset() + contentH - ps.anchorHeight
 		ps.anchorHeight = 0
+	}
+	if page.HasOlder && !ps.loadingOlder && ps.rail.going == "" && ps.rail.pin == "" &&
+		ps.scroller.ViewportHeight() > 0 && !ps.scrollToEnd && ps.scroller.Offset <= 1 {
+		a.autoLoadOlder(ps, sess, page)
 	}
 	if end := contentH - ps.scroller.ViewportHeight(); ps.revealY > 0 {
 		ps.scroller.Offset = max(0, min(end, ps.revealY))
@@ -161,6 +166,37 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	})
 }
 
+func (a *App) autoLoadOlder(ps *paneState, sess core.Session, page core.ChatPage) {
+	if page.Start > 0 {
+		ps.chatLimit += 60
+		ps.scrollToEnd = false
+		ps.anchorHeight = ps.scroller.ContentHeight()
+		ps.settleFrames = 3
+		return
+	}
+	ps.loadingOlder = true
+	a.background(func(context.Context) error {
+		a.backend.LoadOlder(sess.ID, 0, 60)
+		return nil
+	}, func(error) {
+		ps.loadingOlder = false
+		ps.chatLimit += 60
+		ps.scrollToEnd = false
+		ps.anchorHeight = ps.scroller.ContentHeight()
+		ps.settleFrames = 3
+	})
+}
+
+func (a *App) loadOlder(ps *paneState, sess core.Session, page core.ChatPage) {
+	if page.Start == 0 {
+		a.backend.LoadOlder(sess.ID, 0, 60)
+	}
+	ps.chatLimit += 60
+	ps.scrollToEnd = false
+	ps.anchorHeight = ps.scroller.ContentHeight()
+	ps.settleFrames = 3
+}
+
 func (a *App) renderLoadEarlier(p theme.Palette, ps *paneState, sess core.Session, page core.ChatPage) {
 	label := i18n.T("herdr.chat.loadEarlier", "Load earlier messages")
 	ui.Row().FillWidth().Center().PadBottom(groupGap).Children(func() {
@@ -169,13 +205,7 @@ func (a *App) renderLoadEarlier(p theme.Palette, ps *paneState, sess core.Sessio
 			ui.Text(label).FontSize(12).Color(p.MutedForeground).StateFrom(older).Hover(ui.Look{}.Color(p.Foreground))
 		})
 		if older.Clicked() {
-			if page.Start == 0 {
-				a.backend.LoadOlder(sess.ID, 0, 60)
-			}
-			ps.chatLimit += 60
-			ps.scrollToEnd = false
-			ps.anchorHeight = ps.scroller.ContentHeight()
-			ps.settleFrames = 3
+			a.loadOlder(ps, sess, page)
 		}
 	})
 }

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"math"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	mdparser "github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
@@ -334,6 +336,140 @@ type markdownCache struct {
 	converted string
 }
 
+// markdownSelection is one rendered Markdown block: its layout, the selection the
+// reader made in it, and the press that may open a link.
+type markdownSelection struct {
+	app       *App
+	state     uimarkdown.State
+	selection ui.TextSelection
+	id        gfx.ID
+	width     float32
+	press     gfx.Point
+	moved     bool
+	link      int
+	menuOpen  bool
+	menuAt    gfx.Point
+}
+
+func newMarkdownSelection(a *App) *markdownSelection {
+	m := &markdownSelection{app: a, link: -1}
+	m.state.Cursor = gfx.PointerCursorText
+	m.state.Pointer = m.pointer
+	m.state.Key = m.key
+	return m
+}
+
+func (m *markdownSelection) textLen(int) int { return m.state.TextLen() }
+
+func (m *markdownSelection) Height() float32 { return m.state.Height() }
+
+func (m *markdownSelection) Relayout() {
+	m.state.Relayout()
+	m.width = 0
+}
+
+// pointer selects text, opens a link on a click without a drag, and opens the
+// copy menu on a secondary press.
+func (m *markdownSelection) pointer(event gfx.PointerEvent) gfx.EventResult {
+	switch event.Kind {
+	case gfx.PointerDown:
+		if event.Button == gfx.PointerButtonSecondary {
+			m.menuOpen, m.menuAt = true, gfx.Point{X: event.X, Y: event.Y}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: m.id}
+		}
+		if event.Button != gfx.PointerButtonPrimary {
+			return gfx.EventResult{}
+		}
+		m.press = gfx.Point{X: event.X, Y: event.Y}
+		m.moved, m.link = false, -1
+		if index, ok := m.state.LinkIndex(event.Target); ok && event.ClickCount <= 1 && event.Modifiers&gfx.ModifierShift == 0 {
+			m.link = index
+		}
+	case gfx.PointerMove, gfx.PointerUp:
+		if !m.selection.Dragging() {
+			return gfx.EventResult{}
+		}
+		// Ignore pointer jitter on clicks, including a captured release.
+		if math.Abs(float64(event.X-m.press.X)) >= 3 || math.Abs(float64(event.Y-m.press.Y)) >= 3 {
+			m.moved = true
+		}
+		if !m.moved {
+			event.X, event.Y = m.press.X, m.press.Y
+		}
+	}
+	result := m.selection.PointerWithText(event, func(at gfx.Point) (ui.TextPoint, bool) {
+		offset, ok := m.state.OffsetAt(at)
+		return ui.TextPoint{Offset: offset}, ok
+	}, func(int) string { return m.state.PlainText() })
+	if !result.Handled {
+		return gfx.EventResult{}
+	}
+	response := gfx.EventResult{Handled: true, Repaint: result.Changed}
+	if event.Kind == gfx.PointerDown {
+		response.Focus = m.id
+	}
+	if event.Kind == gfx.PointerUp && !m.moved && m.link >= 0 && event.ClickCount <= 1 {
+		if index, ok := m.state.LinkIndex(event.Target); ok && index == m.link {
+			m.openLink(index)
+		}
+		m.link = -1
+	}
+	if result.Changed {
+		m.state.Selection = m.selection.In(0)
+	}
+	return response
+}
+
+// key clears the selection with Escape.
+func (m *markdownSelection) key(event gfx.KeyEvent) gfx.EventResult {
+	if event.Release || event.Key != gfx.KeyEscape || m.selection.Empty() {
+		return gfx.EventResult{}
+	}
+	m.selection.Clear()
+	m.state.Selection = m.selection.In(0)
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+func (m *markdownSelection) selectAll() {
+	m.selection.SelectAll(1, m.textLen)
+	m.state.Selection = m.selection.In(0)
+}
+
+func (m *markdownSelection) copySelection() {
+	selected := m.state.SelectedText()
+	if selected == "" {
+		return
+	}
+	clipboard := ui.CurrentPage().Clipboard()
+	if clipboard == nil {
+		return
+	}
+	ui.After(func() { _ = clipboard.SetClipboardText(selected) })
+}
+
+func (m *markdownSelection) copyFromMenu() {
+	if selected := m.state.SelectedText(); selected != "" {
+		m.app.report(ui.SetClipboardText(selected))
+	}
+}
+
+func (m *markdownSelection) openLink(index int) {
+	u, err := url.Parse(m.state.Link(index))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") || (u.Scheme != "mailto" && u.Hostname() == "") {
+		return
+	}
+	m.app.report(app.OpenURL(u.String()))
+}
+
+func (m *markdownSelection) menu(items *ui.MenuItems) {
+	if items.Item(i18n.T("chat.messageMenu.copy", "Copy")).Icon(iconCopy).Disabled(m.selection.Empty()).Clicked() {
+		m.copyFromMenu()
+	}
+	if items.Item(i18n.T("chat.messageMenu.selectAll", "Select All")).Clicked() {
+		m.selectAll()
+	}
+}
+
 // renderMarkdownStyled draws text as Markdown; translated text is a little smaller and quieter.
 func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note, translated bool) {
 	style, look := p.MarkdownStyle(), p.MarkdownLook()
@@ -360,22 +496,39 @@ func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text str
 		ps.markdownText[key] = cached
 	}
 	source := cached.converted
-	st := ps.markdown[key]
-	if st == nil {
-		st = &uimarkdown.State{}
-		ps.markdown[key] = st
+	m := ps.markdown[key]
+	if m == nil {
+		m = newMarkdownSelection(a)
+		ps.markdown[key] = m
+	}
+	st := &m.state
+	if st.Source != source {
+		m.link = -1
+		m.menuOpen = false
 	}
 	// The height is known before the first paint, so nothing jumps.
-	stale := st.Source != source || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0 || ps.markdownGen[key] != a.markdownGen
-	st.Source, st.Style, st.Look = source, style, look
+	stale := st.Source != source || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0 || m.width != width || ps.markdownGen[key] != a.markdownGen
+	st.Source, st.Style, st.Look, m.width = source, style, look, width
 	if stale && width > 0 {
 		var doc mdparser.Document
 		doc.Parse(source)
 		st.View.Layout(ui.Canvas(), style, &doc, width)
 		ps.markdownGen[key] = a.markdownGen
 	}
+	if width > 0 {
+		m.selection.Clamp(1, m.textLen)
+		st.Selection = m.selection.In(0)
+	}
 	ui.Key("md-" + key)
-	uimarkdown.View("Message", st).FillWidth().Height(max(st.Height(), style.LineHeight))
+	control := uimarkdown.View("Message", st).FillWidth().Height(max(st.Height(), style.LineHeight))
+	m.id = control.N().ID
+	if control.Shortcut(ui.Primary, "a") {
+		m.selectAll()
+	}
+	if control.Shortcut(ui.Primary, "c") {
+		m.copySelection()
+	}
+	ui.ContextMenuAt(control, &m.menuOpen, m.menuAt, m.menu)
 }
 
 // renderCommand draws a command typed to the CLI.
