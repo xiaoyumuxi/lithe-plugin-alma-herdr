@@ -68,6 +68,61 @@ func openPictures(t *testing.T) (a *App, sess *headless.Session, dir string) {
 	return a, sess, dir
 }
 
+// Markdown images and HTML <img> tags in a reply show as pictures, resolved
+// against the session's directory; HTML inside a code fence stays code.
+func TestMarkdownAndHTMLImagesShowInReply(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mark := writePNG(t, filepath.Join(dir, "sub", "mark.png"), 120, 80, color.RGBA{R: 255, A: 255})
+	htmlImg := writePNG(t, filepath.Join(dir, "sub", "html.png"), 120, 80, color.RGBA{G: 255, A: 255})
+	inline := writePNG(t, filepath.Join(dir, "sub", "inline.png"), 120, 80, color.RGBA{B: 255, A: 255})
+	code := writePNG(t, filepath.Join(dir, "sub", "code.png"), 120, 80, color.White)
+
+	store := NewDemoStore()
+	const id = "s-omp-hosts"
+	for i := range store.sessions {
+		if store.sessions[i].ID == id {
+			store.sessions[i].Cwd = dir
+		}
+	}
+	at := time.Now().Add(-time.Minute)
+	store.chats[id] = []core.ChatItem{
+		{ID: "u", Kind: core.ItemUser, Time: at, Text: "show the images"},
+		{ID: "a", Kind: core.ItemAssistant, Time: at.Add(time.Second), Text: "Markdown:\n\n![Markdown image](sub/mark.png)\n\n" +
+			"HTML:\n\n<img src=\"sub/html.png\" alt=\"HTML image\" width=\"60\">\n\n" +
+			"Inline <img src=\"sub/inline.png\" alt=\"Inline image\"> here.\n\n" +
+			"```html\n<img src=\"sub/code.png\" alt=\"Code image\">\n```"},
+	}
+	a, sess := openTestSession(t, Options{Mode: theme.ModeLight, Backend: store, Height: 1400})
+	click(t, sess, "Hosts list refactor")
+	await(t, sess, "the images of the reply", func() bool {
+		for _, key := range []string{"md:" + mark, "md:" + htmlImg + "#w=60", "md:" + inline} {
+			pic := a.pictures[key]
+			if pic == nil || pic.bitmap == nil {
+				return false
+			}
+		}
+		return true
+	})
+	if pic := a.pictures["md:"+htmlImg+"#w=60"]; pic == nil || pic.bitmap.Width != 60 {
+		t.Fatalf("HTML image width = %+v, want 60", pic)
+	}
+	settle(t, sess)
+	if m := a.pane(id).markdown["a"]; m == nil || m.Height() < 80 {
+		t.Fatalf("the reply did not lay out its images: %+v", m)
+	}
+	if pic := a.pictures["md:"+code]; pic != nil && pic.bitmap != nil {
+		t.Fatal("an image inside a code fence must stay code")
+	}
+	for _, raw := range []string{`<img src="sub/html.png"`, `<img src="sub/inline.png"`, "![Markdown image]"} {
+		if sess.HasText(raw) {
+			t.Fatalf("raw %q shows in the chat", raw)
+		}
+	}
+}
+
 func pictureBounds(t *testing.T, sess *headless.Session, label string) []gfx.Rect {
 	t.Helper()
 	var out []gfx.Rect

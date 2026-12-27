@@ -80,10 +80,52 @@ func (a *App) picture(key, src string, maxW, maxH int, square bool) *picture {
 			if bm != nil {
 				pic.bitmap, pic.w, pic.h = bm, float32(size.X), float32(size.Y)
 				a.forgetPictures()
+				a.relayoutMarkdown()
 			}
 		})
 	}()
 	return pic
+}
+
+// markdownImage resolves an image destination of Markdown or HTML against the
+// session's directory and returns its bitmap once it has been read. A remote
+// address stays alt text; the view never fetches the network.
+func (a *App) markdownImage(cwd, dest string) (gfx.Bitmap, bool) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" || strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") {
+		return gfx.Bitmap{}, false
+	}
+	dest, width := splitImageWidth(dest)
+	src := dest
+	if rest, ok := strings.CutPrefix(src, "file://"); ok {
+		src = rest
+	}
+	if rest, ok := strings.CutPrefix(src, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			src = filepath.Join(home, rest)
+		}
+	}
+	if !strings.HasPrefix(src, "data:") && !filepath.IsAbs(src) {
+		if cwd == "" {
+			return gfx.Bitmap{}, false
+		}
+		src = filepath.Join(cwd, filepath.FromSlash(src))
+	}
+	maxW, key := pictureWidth, "md:"+src
+	if width > 0 {
+		maxW, key = width, key+"#w="+strconv.Itoa(width)
+	}
+	pic := a.picture(key, src, maxW, pictureWidth, false)
+	if pic.bitmap == nil {
+		return gfx.Bitmap{}, false
+	}
+	return *pic.bitmap, true
+}
+
+// relayoutMarkdown asks every Markdown view to lay out again after a picture
+// finishes reading, so its alt text gives way to the image.
+func (a *App) relayoutMarkdown() {
+	a.markdownGen++
 }
 
 // forgetPictures drops the pictures that are no longer on screen when there are

@@ -35,28 +35,29 @@ func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b c
 	if first := b.items[0]; first.Kind == core.ItemUser && !first.Queued {
 		ps.rail.marks = append(ps.rail.marks, railMark{id: first.ID, box: zone})
 	}
+	cwd := sessionCwd(sess)
 	zone.Children(func() {
 		it := b.items[0]
 		switch {
 		case b.steps():
-			a.renderSteps(p, ps, b, live, width)
+			a.renderSteps(p, ps, b, live, width, cwd)
 		case it.Kind == core.ItemThinking:
-			a.renderThinking(p, ps, it, b.thoughts[0], live, live, width)
+			a.renderThinking(p, ps, it, b.thoughts[0], live, live, width, cwd)
 		case it.Kind == core.ItemTool && it.Tool != nil && isQuestion(it.Tool):
 			a.renderQuestion(p, it.Tool)
 		case it.Kind == core.ItemTool && it.Tool != nil:
-			a.renderSubagent(p, ps, it, width)
+			a.renderSubagent(p, ps, it, width, cwd)
 		case it.Kind == core.ItemUser:
 			a.renderUser(p, ps, sess, b, zone, width)
 		case it.Kind == core.ItemAssistant:
-			a.renderProse(p, ps, it.ID, it.Text, width)
+			a.renderReply(p, ps, it, live, width, cwd)
 			if len(b.pictures) > 0 {
 				a.renderMentioned(p, ps, b, width)
 			}
 		case it.Kind == core.ItemRecap:
-			a.renderRecap(p, ps, it, width)
+			a.renderRecap(p, ps, it, width, cwd)
 		case it.Kind == core.ItemTeammate:
-			a.renderTeammate(p, ps, it, width)
+			a.renderTeammate(p, ps, it, width, cwd)
 		case it.Kind == core.ItemNotice && it.Command == "input":
 			a.renderCommand(p, sess, it)
 		case it.Kind == core.ItemNotice && it.Command == "output":
@@ -302,31 +303,76 @@ func renderChevron(p theme.Palette, open bool, ink gfx.Color) ui.Box {
 	return ui.Icon(iconChevronDown).Size(9.75, 9.75).Color(ink).IconTransform(gfx.IconTransform{Rotate: turn}).Shrink(0)
 }
 
-// renderProse draws text as Markdown in the size of a reply.
-func (a *App) renderProse(p theme.Palette, ps *paneState, key, text string, width float32) {
-	a.renderMarkdown(p, ps, key, text, width, false)
+// renderReply draws an agent's reply, with the translation in place of it or under it.
+func (a *App) renderReply(p theme.Palette, ps *paneState, it core.ChatItem, live bool, width float32, cwd string) {
+	translation := a.translatedText(it.Text, !live && !it.Streaming)
+	switch translation.Mode {
+	case translateTranslation:
+		source := it.Text
+		if translation.Text != "" {
+			source = translation.Text
+		}
+		a.renderMarkdown(p, ps, it.ID, source, width, cwd, false)
+	case translateBilingual:
+		a.renderMarkdown(p, ps, it.ID, it.Text, width, cwd, false)
+		if translation.Text != "" {
+			a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, false)
+		}
+	default:
+		a.renderMarkdown(p, ps, it.ID, it.Text, width, cwd, false)
+	}
 }
 
 // renderMarkdown draws text as Markdown; a note is smaller and quieter.
-func (a *App) renderMarkdown(p theme.Palette, ps *paneState, key, text string, width float32, note bool) {
+func (a *App) renderMarkdown(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note bool) {
+	a.renderMarkdownStyled(p, ps, key, text, width, cwd, note, false)
+}
+
+// markdownCache is the HTML-converted Markdown of one source.
+type markdownCache struct {
+	raw       string
+	converted string
+}
+
+// renderMarkdownStyled draws text as Markdown; translated text is a little smaller and quieter.
+func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note, translated bool) {
 	style, look := p.MarkdownStyle(), p.MarkdownLook()
 	style.Highlight = highlightCodeLine
+	style.Image = func(destination string) (gfx.Bitmap, bool) {
+		return a.markdownImage(cwd, destination)
+	}
 	if note {
 		style.Size, style.LineHeight, style.CodeSize = theme.FontControl, 20.3, 11.5
 		look.Text = p.MutedForeground
 	}
+	if translated {
+		if note {
+			style.Size, style.LineHeight, style.CodeSize = theme.FontControl-0.5, 19.2, 11
+		} else {
+			style.Size, style.LineHeight, style.CodeSize = theme.FontProse-1, (theme.FontProse-1)*1.65, theme.FontCode-0.5
+		}
+		look.Text = p.MutedForeground
+		look.Muted = p.MutedForeground.WithAlpha(0.8)
+	}
+	cached := ps.markdownText[key]
+	if cached.raw != text {
+		cached = markdownCache{raw: text, converted: markdownHTML(text)}
+		ps.markdownText[key] = cached
+	}
+	source := cached.converted
 	st := ps.markdown[key]
 	if st == nil {
 		st = &uimarkdown.State{}
 		ps.markdown[key] = st
 	}
 	// The height is known before the first paint, so nothing jumps.
-	stale := st.Source != text || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0
-	st.Source, st.Style, st.Look = text, style, look
+	stale := st.Source != source || st.Style.Size != style.Size || st.Look.Text != look.Text || st.Height() <= 0 || ps.markdownGen[key] != a.markdownGen
+	st.Source, st.Style, st.Look = source, style, look
 	if stale && width > 0 {
 		var doc mdparser.Document
-		doc.Parse(text)
+		doc.Parse(source)
 		st.View.Layout(ui.Canvas(), style, &doc, width)
+		ps.markdownGen[key] = a.markdownGen
 	}
 	ui.Key("md-" + key)
 	uimarkdown.View("Message", st).FillWidth().Height(max(st.Height(), style.LineHeight))
@@ -378,17 +424,17 @@ func renderMore(p theme.Palette, ps *paneState, key, label string, open bool) {
 	}
 }
 
-func (a *App) renderRecap(p theme.Palette, ps *paneState, it core.ChatItem, width float32) {
+func (a *App) renderRecap(p theme.Palette, ps *paneState, it core.ChatItem, width float32, cwd string) {
 	ui.Column().FillWidth().Radius(theme.RadiusCard).Border(1, p.Border.WithAlpha(.6)).Background(p.Muted.WithAlpha(.4)).PadSides(8.125, 11.375, 8.125, 11.375).Gap(3.25).Children(func() {
 		ui.Row().Gap(4.875).Items(ui.Center).Children(func() {
 			ui.Icon(iconHistory).Size(11.375, 11.375).Color(p.MutedForeground)
 			ui.Text(i18n.T("herdr.chat.recap", "Recap")).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.MutedForeground)
 		})
-		a.renderMarkdown(p, ps, it.ID, strings.TrimSpace(it.Text), width-24.75, true)
+		a.renderMarkdown(p, ps, it.ID, strings.TrimSpace(it.Text), width-24.75, cwd, true)
 	})
 }
 
-func (a *App) renderTeammate(p theme.Palette, ps *paneState, it core.ChatItem, width float32) {
+func (a *App) renderTeammate(p theme.Palette, ps *paneState, it core.ChatItem, width float32, cwd string) {
 	text, preview, from := strings.TrimSpace(it.Text), strings.TrimSpace(it.Summary), it.From
 	if preview == "" {
 		preview, _, _ = strings.Cut(text, "\n")
@@ -417,7 +463,7 @@ func (a *App) renderTeammate(p theme.Palette, ps *paneState, it core.ChatItem, w
 		if open {
 			ui.Container().FillWidth().Height(1).Background(p.Border.WithAlpha(.7))
 			ui.Column().FillWidth().PadSides(8.125, 9.75, 8.125, 9.75).Children(func() {
-				a.renderMarkdown(p, ps, it.ID, text, width-21.5, true)
+				a.renderMarkdown(p, ps, it.ID, text, width-21.5, cwd, true)
 			})
 		}
 	})

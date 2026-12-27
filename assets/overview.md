@@ -4,6 +4,7 @@
 - **All conversations in one list**: what waits for you, what is at work, and the rest by day, for every folder on this computer. Older conversations can be continued.
 - **Usage limits**: the list shows what is left of each account's quota. A conversation that a limit stopped goes on by itself once the limit is lifted, unless you turn that off.
 - **Pictures, commands and diffs** show in the conversation, and you can paste files and screenshots.
+- **AI translation**: optionally translate the agent's thinking and replies into the interface language, replacing the text or showing both, through the AI provider configured in Lithe.
 
 ## Getting started
 
@@ -13,6 +14,6 @@
 
 ## Good to know
 
-- Models, sign-in, MCP servers and hooks are those of your own CLIs. The plugin calls no model API and does not read, store or refresh sign-in tokens.
+- Models, sign-in, MCP servers and hooks are those of your own CLIs. The plugin calls no model API itself and does not read, store or refresh sign-in tokens; AI translation is off by default and asks Lithe's configured AI provider for the shown blocks.
 - With herdr-core installed, a CLI keeps running after you close Lithe. Without it, closing the project ends the CLI.
 - Based on Herdr of [Alma](https://github.com/yetone/alma) (MIT License).
