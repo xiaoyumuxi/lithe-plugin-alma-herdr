@@ -104,7 +104,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 					})
 					continue
 				}
-				a.renderTool(p, ps, it.Tool)
+				a.renderTool(p, ps, it.Tool, cwd)
 			}
 		})
 	})
@@ -153,9 +153,14 @@ func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, t
 	})
 }
 
+func fileTool(name string) bool {
+	kind := kindOf(name)
+	return kind == stepEdit || kind == stepRead && !strings.EqualFold(bareToolName(name), "list_dir")
+}
+
 // renderTool draws a call as a line: what it is, the gist of it and how it went.
 // Its detail unfolds under the name.
-func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall) {
+func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall, cwd string) {
 	key := "tool:" + t.ID
 	open := ps.unfolded(key, false)
 	gist := cleanSingleLine(transcript.ToolGist(t))
@@ -170,18 +175,24 @@ func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall) {
 		ui.Key(key)
 		row := ui.ButtonBase(strings.TrimSpace(t.Name + " " + gist)).FillWidth().MinWidth(0).Height(theme.ToolRowHeight).Gap(6.5).PadX(toolPadX).
 			Radius(theme.RadiusRow).Items(ui.Center).Hover(ui.Look{}.Background(p.Hover))
+		openedFile := false
 		row.Children(func() {
 			ui.Icon(toolIcon(t.Name)).Size(11.375, 11.375).Color(p.MutedForeground.WithAlpha(.8)).Shrink(0)
 			ui.Text(t.Name).FontSize(theme.FontControl).Weight(gfx.WeightMedium).Color(ink).Shrink(0)
-			ui.Text(gist).FontSize(11.5).Mono().Color(p.MutedForeground).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			if t.FilePath != "" && gist == t.FilePath && fileTool(t.Name) {
+				openedFile = a.renderFileLink(p, gist, sessionFilePath(cwd, t.FilePath), 11.5, gfx.WeightRegular)
+				ui.Container().Grow(1)
+			} else {
+				ui.Text(gist).FontSize(11.5).Mono().Color(p.MutedForeground).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			}
 			renderToolStatus(p, t)
 		})
-		if row.Clicked() {
+		if row.Clicked() && !openedFile {
 			ps.fold(key, open, row)
 		}
 		if open {
 			ui.Column().FillWidth().MinWidth(0).PadSides(3, toolPadX, 6, toolIndent).Gap(8.125).Children(func() {
-				a.renderToolDetail(p, ps, t)
+				a.renderToolDetail(p, ps, t, cwd)
 			})
 		}
 		a.renderStrip(p, ps, []*core.ToolCall{t}, 3, toolPadX, 6, toolIndent)
@@ -200,7 +211,7 @@ func renderToolStatus(p theme.Palette, t *core.ToolCall) {
 }
 
 // renderToolDetail draws what a call was given and what it gave back.
-func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall) {
+func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall, cwd string) {
 	d := transcript.ExtractToolDetail(t)
 	if d.Code == "" && len(t.Input) == 0 {
 		d.Code, d.Language, d.Fields = t.Command, "bash", t.Fields
@@ -210,7 +221,7 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall)
 	case len(diffs) > 0:
 		for i, diff := range diffs {
 			if diff.FilePath != "" {
-				renderDiffPath(p, diff.FilePath)
+				a.renderFileLink(p, diff.FilePath, sessionFilePath(cwd, diff.FilePath), theme.FontMeta, gfx.WeightRegular)
 			}
 			a.renderDiff(p, ps, t.ID+"/"+strconv.Itoa(i), diff)
 		}
@@ -222,7 +233,11 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall)
 		renderFields(p, d.Fields)
 	}
 	if path := d.FilePath; path != "" && len(diffs) == 0 {
-		ui.Wrap(path).FontSize(11.5).LineHeight(17.25).Mono().Color(p.MutedForeground)
+		if fileTool(t.Name) {
+			a.renderFileLink(p, path, sessionFilePath(cwd, path), 11.5, gfx.WeightRegular)
+		} else {
+			ui.Wrap(path).FontSize(11.5).LineHeight(17.25).Mono().Color(p.MutedForeground)
+		}
 	}
 	if strings.TrimSpace(t.Result) != "" && (len(d.Todos) == 0 || t.IsError) {
 		ink := p.MutedForeground

@@ -65,6 +65,52 @@ func TestReplyShowsGitHubReference(t *testing.T) {
 	}
 }
 
+func TestClickChangedFileOpensWithoutTogglingDiff(t *testing.T) {
+	cwd := t.TempDir()
+	const path = "client/retry.go"
+	target := filepath.Join(cwd, path)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("package client"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	edit := call("edit", 1, "Edit", path, map[string]any{
+		"file_path": path, "old_string": "package old", "new_string": "package client",
+	})
+	backend := &scriptedBackend{DemoStore: NewDemoStore(), guard: -1,
+		session: core.Session{ID: "s1", Cwd: cwd, WorkspaceID: "ws", Agent: core.AgentClaude, Status: core.StatusIdle, TranscriptPath: "/t.jsonl", Attached: true},
+		items:   []core.ChatItem{at("user", core.ItemUser, 0, "Fix retry"), edit, at("reply", core.ItemAssistant, 2, "Done")},
+	}
+	for _, tc := range []struct {
+		name     string
+		clicks   []string
+		expanded bool
+	}{
+		{"name", []string{"Changed files", "Open retry.go"}, false},
+		{"expanded path", []string{"Changed files", path, "Open " + path}, true},
+		{"tool summary", []string{"Edited 1 file", "Open " + path}, false},
+		{"tool detail", []string{"Edited 1 file", "Edit " + path, "Open " + path}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, sess := openTestSession(t, Options{Backend: backend, Mode: theme.ModeLight, PromptGuard: -1})
+			settle(t, sess)
+			for _, label := range tc.clicks {
+				if err := sess.ClickLabel(label); err != nil {
+					t.Fatal(err)
+				}
+				settle(t, sess)
+			}
+			if got, ok := sess.Driver().LastOpenedPath(); !ok || got != target {
+				t.Fatalf("opened %q, want %q", got, target)
+			}
+			if sess.HasText("package old") != tc.expanded {
+				t.Fatal("opening a file toggled its diff")
+			}
+		})
+	}
+}
+
 func TestMarkdownLocalFileLink(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Application Support", "ui", "composer_model.go")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

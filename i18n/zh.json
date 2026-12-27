@@ -41,6 +41,7 @@
   "herdr.chat.lineCount": "{{count}} 行",
   "herdr.chat.loadEarlier": "加载更早的消息",
   "herdr.chat.noTranscriptYet": "Agent 在这个会话里还没写下任何内容。",
+  "herdr.chat.openFile": "打开 {{file}}",
   "herdr.chat.outputLess": "收起",
   "herdr.chat.outputMore": "展开全部",
   "herdr.chat.queued": "{{count}} 条排队中",

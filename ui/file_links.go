@@ -9,14 +9,17 @@ import (
 	"unicode"
 )
 
+func sessionFilePath(cwd, path string) string {
+	if !filepath.IsAbs(path) && cwd != "" {
+		return filepath.Join(cwd, path)
+	}
+	return filepath.Clean(path)
+}
+
 func changedPaths(cwd string, files []changedFile) []string {
 	paths := make([]string, len(files))
 	for i, f := range files {
-		path := filepath.Clean(f.path)
-		if !filepath.IsAbs(path) && cwd != "" {
-			path = filepath.Join(cwd, path)
-		}
-		paths[i] = path
+		paths[i] = sessionFilePath(cwd, f.path)
 	}
 	return paths
 }

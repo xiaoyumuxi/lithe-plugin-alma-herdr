@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -47,8 +48,22 @@ func (v *diffView) prepare(hunk transcript.DiffHunk, expanded bool) {
 	}
 }
 
-func renderDiffPath(p theme.Palette, path string) {
-	ui.Text(path).FontSize(theme.FontMeta).Mono().Color(p.MutedForeground).Ellipsis().FillWidth().PadSides(0, 5, 4, 5)
+func (a *App) renderFileLink(p theme.Palette, label, path string, size, weight float32) bool {
+	if !filepath.IsAbs(path) {
+		ui.Text(label).Mono().Weight(weight).FontSize(size).Color(p.MutedForeground).Ellipsis().MinWidth(0).Shrink(1)
+		return false
+	}
+	open := i18n.T("herdr.chat.openFile", "Open {{file}}", "file", label)
+	b := ui.ButtonBase(open).Tooltip(path).MinWidth(0).Shrink(1).Items(ui.Center).PadY(2)
+	b.Children(func() {
+		ui.Text(label).Mono().Weight(weight).FontSize(size).Color(p.MarkdownLook().Link).Ellipsis().Shrink(1).MinWidth(0).
+			StateFrom(b).Hover(ui.Look{}.Color(p.Foreground))
+	})
+	if b.Clicked() {
+		a.report(app.OpenPath(path))
+		return true
+	}
+	return false
 }
 
 func (a *App) renderDiff(p theme.Palette, ps *paneState, key string, d transcript.DiffHunk) {

@@ -306,23 +306,27 @@ func (a *App) renderChanges(p theme.Palette, ps *paneState, sess core.Session, k
 			id := key + "/" + f.path
 			open := ps.unfolded(id, false)
 			ui.Key(id)
-			row := ui.ButtonBase(name).Tooltip(paths[i]).FillWidth().Height(31).PadX(5).Gap(5).Items(ui.Center).Hover(ui.Look{}.Background(p.Hover))
+			row := ui.Row().FillWidth().Height(31).PadRight(5).Gap(5).Items(ui.Center)
 			row.Children(func() {
-				renderChevron(p, open, p.MutedForeground)
+				toggle := ui.ButtonBase(name).Width(21).FillHeight().Shrink(0).Center().Radius(theme.RadiusRow).Hover(ui.Look{}.Background(p.Hover))
+				toggle.Children(func() { renderChevron(p, open, p.MutedForeground) })
+				if toggle.Clicked() {
+					ps.fold(id, open, toggle)
+				}
 				icon, ink := iconFilePen, p.Code.Function
 				if f.write {
 					icon, ink = iconFileText, p.DiffAddFg
 				}
 				ui.Icon(icon).Size(12, 12).Color(ink).Shrink(0)
-				ui.Text(labels[paths[i]]).Mono().Weight(gfx.WeightSemibold).FontSize(12).Color(p.Foreground).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				a.renderFileLink(p, labels[paths[i]], paths[i], 12, gfx.WeightSemibold)
+				ui.Container().Grow(1)
 				renderChangeStats(p, f, width)
 			})
-			if row.Clicked() {
-				ps.fold(id, open, row)
-			}
 			if open {
 				if name != labels[paths[i]] {
-					renderDiffPath(p, name)
+					ui.Row().FillWidth().PadX(5).Children(func() {
+						a.renderFileLink(p, name, paths[i], theme.FontMeta, gfx.WeightRegular)
+					})
 				}
 				for j, d := range f.diffs {
 					a.renderDiff(p, ps, id+"/"+strconv.Itoa(j), d)
