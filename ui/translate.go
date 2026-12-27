@@ -449,7 +449,7 @@ func parseTranslationAnswer(raw string, count int) ([]string, error) {
 
 // renderTranslatedMarkdown draws text as a translation under the original.
 func (a *App) renderTranslatedMarkdown(p theme.Palette, ps *paneState, key, text string, width float32, cwd string, note bool) {
-	a.renderMarkdownStyled(p, ps, key, text, width, cwd, note, true)
+	a.renderMarkdownStyled(p, ps, key, text, width, cwd, note, true, nil)
 }
 
 // renderTranslatedSection marks the translation off with a quiet rule and the muted ink.

@@ -596,10 +596,14 @@ func (p Palette) MarkdownLook() components.MarkdownLook {
 	if p.Dark {
 		sel = p.Primary.WithAlpha(0.24)
 	}
+	link := Hex("#0969c4")
+	if p.Dark {
+		link = Hex("#72b7ff")
+	}
 	return components.MarkdownLook{
 		Text:           p.ProseInk,
 		Muted:          p.MutedForeground,
-		Link:           p.Primary,
+		Link:           link,
 		CodeFill:       p.CodeBlockBg,
 		InlineCodeFill: p.InlineCodeBg,
 		Line:           p.Border.WithAlpha(0.6),

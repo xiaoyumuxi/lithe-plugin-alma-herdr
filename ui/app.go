@@ -95,6 +95,7 @@ type paneState struct {
 	markdownText    map[string]markdownCache // HTML converted to Markdown, by key
 	markdownGen     map[string]uint64        // image generation each Markdown view was laid out at
 	monos           map[string]*monoText
+	diffs           map[string]*diffView
 	blocks          []chatBlock
 	shown           []shownPicture // the pictures of the last paint, in order
 	blocksOf        uint64         // the items they are made of
@@ -133,6 +134,7 @@ func newPaneState(sessionID string) *paneState {
 		markdownText:  make(map[string]markdownCache),
 		markdownGen:   make(map[string]uint64),
 		monos:         make(map[string]*monoText),
+		diffs:         make(map[string]*diffView),
 		prompt:        promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
 		termSessionID: sessionID,
 	}
