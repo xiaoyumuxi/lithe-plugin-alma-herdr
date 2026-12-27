@@ -32,6 +32,8 @@ func (b chatBlock) steps() bool { return len(b.items) > 1 || isStep(b.items[0]) 
 
 // turnEnd is what a finished turn came to.
 type turnEnd struct {
+	usage  core.TurnUsage
+	prompt string
 	text   string        // its replies, in order
 	worked time.Duration // from the message that started it to its last item
 	at     time.Time     // of the last reply
@@ -114,14 +116,21 @@ func chatBlocks(items []core.ChatItem, working bool) []chatBlock {
 // endTurns puts the end of each finished turn on its last reply.
 func endTurns(blocks []chatBlock, working bool) {
 	var start, last time.Time
+	var prompt string
 	var texts []string
 	var files []changedFile
 	reply := -1
 	finish := func() {
 		if reply >= 0 {
-			end := &turnEnd{text: strings.Join(texts, "\n\n"), at: blocks[reply].items[0].Time, files: files}
+			end := &turnEnd{prompt: prompt, text: strings.Join(texts, "\n\n"), at: blocks[reply].items[0].Time, files: files}
 			if !start.IsZero() && last.After(start) {
 				end.worked = last.Sub(start)
+			}
+			if usage := blocks[reply].items[0].Usage; usage != nil {
+				end.usage = *usage
+				if end.usage.DurationMS == 0 {
+					end.usage.DurationMS = int(end.worked.Milliseconds())
+				}
 			}
 			blocks[reply].end = end
 		}
@@ -132,6 +141,7 @@ func endTurns(blocks []chatBlock, working bool) {
 			if it.Kind == core.ItemUser && !it.Queued {
 				finish()
 				start, last = it.Time, time.Time{}
+				prompt = sentText(it.Text)
 				continue
 			}
 			if !it.Time.IsZero() {

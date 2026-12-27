@@ -29,6 +29,10 @@ func (ps *paneState) blocksOfPage(items []core.ChatItem, working bool) []chatBlo
 	fmt.Fprint(&h, working, len(items))
 	for _, it := range items {
 		fmt.Fprint(&h, "\x00", it.ID, it.Kind, len(it.Text), it.Queued, it.Time.UnixNano())
+		if it.Usage != nil {
+			fmt.Fprint(&h, *it.Usage)
+		}
+		h.WriteString(it.MemoryCitations)
 		if t := it.Tool; t != nil {
 			fmt.Fprint(&h, t.Done, t.IsError, len(t.Result), len(t.Input), len(t.Summary), t.FinishedAt.UnixNano())
 		}

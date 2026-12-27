@@ -29,12 +29,13 @@ type prefs struct {
 }
 
 type prefsData struct {
-	Drafts  map[string]string     `json:"drafts,omitempty"`
-	History map[string]historyBox `json:"history,omitempty"`
-	Recent  map[string][]string   `json:"recentModels,omitempty"`
-	Pinned  map[string]bool       `json:"pinned,omitempty"` // conversations kept at the top
-	Folds   map[string]bool       `json:"folds,omitempty"`  // sections of the list, folded or not
-	Later   map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
+	Reactions map[string]string     `json:"reactions,omitempty"`
+	Drafts    map[string]string     `json:"drafts,omitempty"`
+	History   map[string]historyBox `json:"history,omitempty"`
+	Recent    map[string][]string   `json:"recentModels,omitempty"`
+	Pinned    map[string]bool       `json:"pinned,omitempty"` // conversations kept at the top
+	Folds     map[string]bool       `json:"folds,omitempty"`  // sections of the list, folded or not
+	Later     map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
 
 	ManualResume  bool   `json:"manualResume,omitempty"`  // do not go on by itself after a usage limit
 	TranslateMode string `json:"translateMode,omitempty"` // "", "translation" or "bilingual"
@@ -79,6 +80,9 @@ func readPrefs(path string) (d prefsData) {
 }
 
 func (d *prefsData) fill() {
+	if d.Reactions == nil {
+		d.Reactions = map[string]string{}
+	}
 	if d.Drafts == nil {
 		d.Drafts = map[string]string{}
 	}
@@ -112,6 +116,23 @@ func prefsKey(sess core.Session) string {
 		return ""
 	}
 	return string(sess.Agent) + ":" + sess.SessionID
+}
+
+func (p *prefs) reaction(key string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.data.Reactions[key]
+}
+
+func (p *prefs) react(key, emoji string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.data.Reactions[key] == emoji {
+		delete(p.data.Reactions, key)
+	} else {
+		p.data.Reactions[key] = emoji
+	}
+	p.changed("reaction " + key)
 }
 
 func (p *prefs) draft(key string) string {
@@ -284,6 +305,10 @@ func (p *prefs) save() error {
 	for what := range p.dirty {
 		kind, key, _ := strings.Cut(what, " ")
 		switch kind {
+		case "reaction":
+			if d.Reactions[key] = p.data.Reactions[key]; d.Reactions[key] == "" {
+				delete(d.Reactions, key)
+			}
 		case "draft":
 			d.Drafts[key] = p.data.Drafts[key]
 			if d.Drafts[key] == "" {

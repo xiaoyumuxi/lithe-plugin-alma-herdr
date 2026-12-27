@@ -61,20 +61,34 @@ type ToolCall struct {
 	FinishedAt   time.Time      `json:"finished_at,omitempty"`
 }
 
+// TurnUsage is a snapshot through this reply. Input includes cached tokens.
+type TurnUsage struct {
+	Input         int  `json:"input"`
+	Output        int  `json:"output"`
+	CacheRead     int  `json:"cache_read"`
+	CacheWrite    int  `json:"cache_write"`
+	HasCacheRead  bool `json:"has_cache_read,omitempty"`
+	HasCacheWrite bool `json:"has_cache_write,omitempty"`
+	DurationMS    int  `json:"duration_ms,omitempty"`
+	FirstTokenMS  int  `json:"first_token_ms,omitempty"`
+}
+
 // ChatItem is one normalized entry in a session's chat stream across all 5 agents.
 type ChatItem struct {
-	ID         string       `json:"id"`
-	Kind       ChatItemKind `json:"kind"`
-	Text       string       `json:"text,omitempty"`
-	From       string       `json:"from,omitempty"`
-	Summary    string       `json:"summary,omitempty"`
-	Images     []ChatImage  `json:"images,omitempty"`
-	Tool       *ToolCall    `json:"tool,omitempty"`
-	Queued     bool         `json:"queued,omitempty"`
-	Command    string       `json:"command,omitempty"`     // "input" | "output" for local slash commands
-	OnTerminal bool         `json:"on_terminal,omitempty"` // optimistic echo before transcript flush
-	Streaming  bool         `json:"streaming,omitempty"`   // in-progress streamed response
-	Time       time.Time    `json:"time,omitempty"`
+	Usage           *TurnUsage   `json:"usage,omitempty"`
+	MemoryCitations string       `json:"memory_citations,omitempty"`
+	ID              string       `json:"id"`
+	Kind            ChatItemKind `json:"kind"`
+	Text            string       `json:"text,omitempty"`
+	From            string       `json:"from,omitempty"`
+	Summary         string       `json:"summary,omitempty"`
+	Images          []ChatImage  `json:"images,omitempty"`
+	Tool            *ToolCall    `json:"tool,omitempty"`
+	Queued          bool         `json:"queued,omitempty"`
+	Command         string       `json:"command,omitempty"`     // "input" | "output" for local slash commands
+	OnTerminal      bool         `json:"on_terminal,omitempty"` // optimistic echo before transcript flush
+	Streaming       bool         `json:"streaming,omitempty"`   // in-progress streamed response
+	Time            time.Time    `json:"time,omitempty"`
 }
 
 // ChatPage is a slice of a session's transcript items with paging indices.

@@ -37,14 +37,16 @@ func (c *ClaudeParser) Agent() core.AgentKind { return core.AgentClaude }
 // ParseLines parses Claude Code JSONL records into normalized core.ChatItems.
 func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 	acc := newParseAccum(state)
+	usage := usageState(state)
 	sidechainOK := state != nil && state.Sidechain
 
-	eachLine(buf, func(line []byte, _ int) {
+	eachLine(buf, func(line []byte, pos int) {
 		queued := bytes.Contains(line, []byte(`"queued_command"`))
 		recap := bytes.Contains(line, []byte(`"away_summary"`))
 		command := bytes.Contains(line, []byte(`"local_command"`))
 		info := bytes.Contains(line, []byte(`"informational"`))
-		if !queued && !recap && !command && !info && !bytes.Contains(line, []byte(`"message"`)) {
+		duration := bytes.Contains(line, []byte(`"turn_duration"`))
+		if !duration && !queued && !recap && !command && !info && !bytes.Contains(line, []byte(`"message"`)) {
 			return
 		}
 		var e map[string]any
@@ -57,6 +59,12 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 		uuid := strField(e, "uuid")
 		when := parseTime(strField(e, "timestamp"))
 
+		if duration && typ == "system" && strField(e, "subtype") == "turn_duration" && !side {
+			usage.stats.DurationMS = tokenInt(e["durationMs"])
+			usage.publish(acc)
+			*usage = turnUsage{}
+			return
+		}
 		if queued && typ == "attachment" && !side {
 			if item, ok := parseClaudeQueued(uuid, when, asMap(e["attachment"])); ok {
 				acc.push(item)
@@ -122,6 +130,9 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 			return
 		}
 
+		if typ == "assistant" {
+			usage.claude(firstNonEmpty(strField(e, "requestId"), strField(msg, "id"), uuid), asMap(msg["usage"]))
+		}
 		var userTexts []string
 		var userImages []core.ChatImage
 		for i, raw := range blocks {
@@ -140,6 +151,8 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 						Time: when,
 						Text: text,
 					})
+					usage.reply = acc.out[len(acc.out)-1]
+					usage.publish(acc)
 				}
 			case typ == "assistant" && btype == "thinking":
 				if text := trimSpace(strField(b, "thinking")); text != "" {
@@ -194,10 +207,17 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 
 		if len(userTexts) > 0 || len(userImages) > 0 {
 			raw := strings.Join(userTexts, "\n")
-			acc.push(userItems(uuid, when, raw, userImages)...)
+			items := userItems(uuid, when, raw, userImages)
+			for _, item := range items {
+				if item.Kind == core.ItemUser {
+					usage.user(state, pos, len(acc.out))
+				}
+			}
+			acc.push(items...)
 		}
 	})
 
+	usage.publish(acc)
 	return acc.finish()
 }
 

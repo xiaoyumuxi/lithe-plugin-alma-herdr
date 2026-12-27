@@ -37,6 +37,7 @@ func WithSidechain(on bool) OpenOption {
 // Reader provides incremental offset-based tailing, LoadOlder backwards paging,
 // settings extraction, and queue inspection for any supported agent transcript.
 type Reader struct {
+	turn         turnUsage
 	parser       Parser
 	path         string
 	sidechain    bool
@@ -77,10 +78,12 @@ func (r *Reader) OldestOffset() int64 { return r.oldestOffset }
 // both the tail cursor (Offset) and paging cursor (OldestOffset), and caching
 // any open tool calls so subsequent Tail() calls pair their results.
 func (r *Reader) ReadInitial(want int) (*Page, error) {
-	page, err := r.ReadBefore(-1, want)
+	var turn turnUsage
+	page, err := r.readBefore(-1, want, &turn)
 	if err != nil {
 		return nil, err
 	}
+	r.turn = turn
 	r.oldestOffset = page.Start
 	r.offset = page.End
 	r.tools = map[string]*core.ChatItem{}
@@ -148,6 +151,7 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 	}
 	if sz < offset {
 		offset = 0
+		r.turn = turnUsage{}
 		r.tools = map[string]*core.ChatItem{}
 	}
 	if sz == offset {
@@ -166,8 +170,10 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 		Path:      r.path,
 		Sidechain: r.sidechain,
 		Tools:     r.tools,
+		turn:      r.turn,
 	}
 	items := r.parser.ParseLines(complete, state)
+	r.turn = state.turn
 	return items, offset + int64(len(complete)), nil
 }
 
@@ -175,6 +181,10 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 // before `end` (`end < 0` means EOF). Chunk sizes grow geometrically until
 // `want` items are collected or byte 0 is reached.
 func (r *Reader) ReadBefore(end int64, want int) (*Page, error) {
+	return r.readBefore(end, want, nil)
+}
+
+func (r *Reader) readBefore(end int64, want int, tail *turnUsage) (*Page, error) {
 	if want <= 0 {
 		want = 40
 	}
@@ -215,7 +225,21 @@ func (r *Reader) ReadBefore(end int64, want int) (*Page, error) {
 			Tools:     map[string]*core.ChatItem{},
 		}
 		items := r.parser.ParseLines(buf, state)
+		if start > 0 && (r.Agent() == core.AgentClaude || r.Agent() == core.AgentCodex) {
+			if first := state.firstTurn; first != nil && len(items)-first.index >= want {
+				start += int64(first.offset)
+				items = items[first.index:]
+			} else if chunk < 8*mb {
+				// Bound extra work for very long turns. A truncated turn omits
+				// token counts rather than reporting a partial sum.
+				chunk *= 4
+				continue
+			}
+		}
 		if len(items) >= want || start == 0 || chunk >= 256*mb {
+			if tail != nil {
+				*tail = state.turn
+			}
 			return &Page{
 				Items:   items,
 				Start:   start,
@@ -269,8 +293,9 @@ func (r *Reader) ReadSince(since int64, maxItems int, maxBytes int64) (*Page, er
 	}
 
 	tools := map[string]*core.ChatItem{}
+	var turn turnUsage
 	if since > 0 {
-		before, err := r.ReadBefore(since, 40)
+		before, err := r.readBefore(since, 40, &turn)
 		if err != nil {
 			return nil, err
 		}
@@ -285,6 +310,7 @@ func (r *Reader) ReadSince(since int64, maxItems int, maxBytes int64) (*Page, er
 		Path:      r.path,
 		Sidechain: r.sidechain,
 		Tools:     tools,
+		turn:      turn,
 	})
 	if maxItems > 0 && len(items) > maxItems {
 		return nil, nil
@@ -570,6 +596,9 @@ func (a *parseAccum) push(items ...core.ChatItem) {
 	for i := range items {
 		cp := items[i]
 		a.out = append(a.out, &cp)
+		if cp.Kind == core.ItemAssistant {
+			a.emitted[cp.ID] = true
+		}
 	}
 }
 

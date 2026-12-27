@@ -143,22 +143,23 @@ func (a *App) setTranslateMode(mode string) {
 		return
 	}
 	a.prefs.setTranslateMode(mode)
+	for _, ps := range a.panes {
+		clear(ps.translations)
+	}
 	if mode == translateOriginal {
 		a.translation.resetPending(true)
 	}
 	a.wake()
 }
 
-// translationSettings is the mode, target language code and its name in the prompt in force now.
-func (a *App) translationSettings() (mode, target, name string) {
-	mode = a.prefs.translateMode()
-	if mode == translateOriginal || a.opts.Translate == nil {
-		return translateOriginal, "", ""
+func (a *App) translationTarget() (target, name string) {
+	if a.opts.Translate == nil {
+		return "", ""
 	}
 	if i18n.Current() == i18n.Chinese {
-		return mode, "zh-Hans", "Simplified Chinese (简体中文)"
+		return "zh-Hans", "Simplified Chinese (简体中文)"
 	}
-	return mode, "en", "English"
+	return "en", "English"
 }
 
 // translationSystem is the instruction sent with a batch of blocks.
@@ -176,8 +177,12 @@ func translationSystem(targetName string) string {
 // translatedText returns the translation view of source, queueing blocks that are still missing
 // when the entry is settled.
 func (a *App) translatedText(source string, settled bool) translationResult {
-	mode, target, _ := a.translationSettings()
-	if mode == translateOriginal || source == "" {
+	return a.translationFor(source, settled, a.prefs.translateMode())
+}
+
+func (a *App) translationFor(source string, settled bool, mode string) translationResult {
+	target, _ := a.translationTarget()
+	if mode == translateOriginal || target == "" || source == "" {
 		return translationResult{Mode: translateOriginal}
 	}
 	s := &a.translation
@@ -275,9 +280,9 @@ func translationCacheKey(target, text string) string {
 func (a *App) flushTranslations() {
 	s := &a.translation
 	s.armed = false
-	mode, target, targetName := a.translationSettings()
+	target, targetName := a.translationTarget()
 	translate := a.opts.Translate
-	if mode == translateOriginal || target == "" || translate == nil {
+	if target == "" || translate == nil {
 		if len(s.queue) > 0 || len(s.inflight) > 0 || len(s.pending) > 0 {
 			s.target = ""
 			s.resetPending(true)

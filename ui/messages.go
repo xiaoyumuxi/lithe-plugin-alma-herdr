@@ -222,7 +222,10 @@ func (a *App) renderTurnEnd(p theme.Palette, ps *paneState, sess core.Session, b
 	end := b.end
 	key := "changes:" + b.key()
 	open := ps.unfolded(key, false)
-	ui.Row().Height(actionSize).Items(ui.Center).MarginTop(1.5).Children(func() {
+	ui.Flow().FillWidth().Gap(3).Items(ui.Center).MarginTop(1.5).Children(func() {
+		if end.usage != (core.TurnUsage{}) {
+			ps.renderUsage(p, b.key(), end.usage)
+		}
 		if len(end.files) > 0 {
 			var add, del int
 			for _, f := range end.files {
@@ -240,13 +243,17 @@ func (a *App) renderTurnEnd(p theme.Palette, ps *paneState, sess core.Session, b
 				ps.fold(key, open, stat)
 			}
 		}
-		a.renderCopy(p, ps, b.key(), end.text, show)
-		renderMessageTime(p, end.at, show)
+		ui.Flow().Gap(3).Items(ui.Center).Children(func() {
+			a.replyActions(p, ps, sess, b, show || end.usage != (core.TurnUsage{}))
+		})
 	})
 	if open {
 		a.renderChanges(p, ps, sess, key, end.files, width)
 	}
-	if end.worked >= 10*time.Second {
+	if ps.unfolded("memory:"+b.key(), false) {
+		ui.Wrap(b.items[0].MemoryCitations).FillWidth().FontSize(theme.FontMeta).LineHeight(17).Color(p.MutedForeground).Background(p.Muted).Radius(theme.RadiusRow).Pad(8)
+	}
+	if end.usage == (core.TurnUsage{}) && end.worked >= 10*time.Second {
 		ui.Row().FillWidth().Items(ui.Center).Gap(9.75).PadTop(6.5).Children(func() {
 			ui.Container().Grow(1).Height(.5).Background(p.Border)
 			ui.Text(i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", core.FormatStepDuration(end.worked))).
@@ -349,7 +356,7 @@ func renderChevron(p theme.Palette, open bool, ink gfx.Color) ui.Box {
 // renderReply draws an agent's reply, with the translation in place of it or under it.
 func (a *App) renderReply(p theme.Palette, ps *paneState, b chatBlock, live bool, width float32, cwd string) {
 	it := b.items[0]
-	translation := a.translatedText(it.Text, !live && !it.Streaming)
+	translation := a.translationFor(it.Text, !live && !it.Streaming, a.replyMode(ps, it.ID))
 	source := it.Text
 	if translation.Mode == translateTranslation && translation.Text != "" {
 		source = translation.Text
