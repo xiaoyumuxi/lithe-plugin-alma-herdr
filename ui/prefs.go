@@ -36,7 +36,8 @@ type prefsData struct {
 	Folds   map[string]bool       `json:"folds,omitempty"`  // sections of the list, folded or not
 	Later   map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
 
-	ManualResume bool `json:"manualResume,omitempty"` // do not go on by itself after a usage limit
+	ManualResume  bool   `json:"manualResume,omitempty"`  // do not go on by itself after a usage limit
+	TranslateMode string `json:"translateMode,omitempty"` // "", "translation" or "bilingual"
 
 	Open     map[string]string `json:"open,omitempty"`     // by workspace, the conversation shown last
 	ChatSide bool              `json:"chatSide,omitempty"` // the chat is beside the editor
@@ -221,6 +222,24 @@ func (p *prefs) setLastOpen(workspace, key string) {
 	}
 }
 
+// translateMode is how the user wants the agent's thinking and replies translated.
+func (p *prefs) translateMode() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return normalizeTranslateMode(p.data.TranslateMode)
+}
+
+func (p *prefs) setTranslateMode(mode string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	mode = normalizeTranslateMode(mode)
+	if p.data.TranslateMode == mode {
+		return
+	}
+	p.data.TranslateMode = mode
+	p.changed("translate-mode")
+}
+
 // addHistory records a message that was sent.
 func (p *prefs) addHistory(key, text string) {
 	p.mu.Lock()
@@ -284,6 +303,8 @@ func (p *prefs) save() error {
 			d.Later[key] = p.data.Later[key] // zero for one back in the list
 		case "manual-resume":
 			d.ManualResume = p.data.ManualResume
+		case "translate-mode":
+			d.TranslateMode = p.data.TranslateMode
 		case "quota-pin":
 			if d.QuotaPins[key] = p.data.QuotaPins[key]; !d.QuotaPins[key] {
 				delete(d.QuotaPins, key)

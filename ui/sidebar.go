@@ -308,6 +308,20 @@ func (a *App) renderListHeader(p theme.Palette, l listing) {
 					a.prefs.hideQuota(!hidden)
 				}
 			}
+			if a.opts.Translate != nil {
+				mode := a.prefs.translateMode()
+				m.Sub(i18n.T("herdr.translate.title", "AI translation"), func(m *ui.MenuItems) {
+					if m.Item(i18n.T("herdr.translate.original", "Original")).Checked(mode == translateOriginal).Clicked() {
+						a.setTranslateMode(translateOriginal)
+					}
+					if m.Item(i18n.T("herdr.translate.bilingual", "Bilingual")).Checked(mode == translateBilingual).Clicked() {
+						a.setTranslateMode(translateBilingual)
+					}
+					if m.Item(i18n.T("herdr.translate.translation", "Translation")).Checked(mode == translateTranslation).Clicked() {
+						a.setTranslateMode(translateTranslation)
+					}
+				}).Icon(iconLanguages)
+			}
 			m.Separator()
 			if m.Item(i18n.T("herdr.archive.menu", "Past chats…")).Icon(iconArchive).Clicked() {
 				a.openPast()

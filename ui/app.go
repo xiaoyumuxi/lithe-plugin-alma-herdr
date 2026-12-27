@@ -59,6 +59,11 @@ type Options struct {
 	// for the message box as it came up is no answer. Defaults to 1.5 s; negative
 	// for none.
 	PromptGuard time.Duration
+	// Translate generates one text with the AI provider Lithe configures. Nil
+	// when there is none, which leaves AI translation off.
+	Translate func(ctx context.Context, system, prompt string) (string, error)
+	// Failed records background work that failed; nil discards it.
+	Failed func(operation string, err error)
 }
 
 // promptUIState is what the user did with the dialog on screen.
@@ -87,6 +92,8 @@ type paneState struct {
 	chatLimit       int
 	folds           map[string]bool // what the user unfolded, or folded
 	markdown        map[string]*uimarkdown.State
+	markdownText    map[string]markdownCache // HTML converted to Markdown, by key
+	markdownGen     map[string]uint64        // image generation each Markdown view was laid out at
 	monos           map[string]*monoText
 	blocks          []chatBlock
 	shown           []shownPicture // the pictures of the last paint, in order
@@ -123,6 +130,8 @@ func newPaneState(sessionID string) *paneState {
 		scrollToEnd:   true,
 		folds:         make(map[string]bool),
 		markdown:      make(map[string]*uimarkdown.State),
+		markdownText:  make(map[string]markdownCache),
+		markdownGen:   make(map[string]uint64),
 		monos:         make(map[string]*monoText),
 		prompt:        promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
 		termSessionID: sessionID,
@@ -164,6 +173,9 @@ type App struct {
 
 	prefs *prefs
 
+	// translation holds the AI translation of the thinking and replies shown.
+	translation translationStore
+
 	// The list of conversations.
 	held            heldSection
 	past            pastPage
@@ -198,7 +210,8 @@ type App struct {
 
 	viewer *viewer // the picture over the window; nil for none
 
-	panes    map[string]*paneState
+	panes       map[string]*paneState
+	markdownGen uint64 // bumped when a Markdown image finishes reading
 	fieldID  gfx.ID
 	chatPage *ui.Page // of the window the chat is in
 

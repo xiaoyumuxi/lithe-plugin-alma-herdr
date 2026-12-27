@@ -68,9 +68,14 @@ func (p *plugin) newWorkspace(at place) *workspace {
 	cfg.Project = at.folder
 	w := &workspace{p: p, at: at, live: runtime.New(cfg)}
 	w.ctx, w.end = context.WithCancel(context.Background())
+	reference := at.reference
 	w.view = ui.New(ui.Options{
 		Host: w, Backend: w.live, Workspace: at.folder, DataDir: p.state, Title: "Alma",
 		Window: w.stage, HeaderRoom: hideButton, Notice: w.notice,
+		Translate: func(ctx context.Context, system, prompt string) (string, error) {
+			return p.translate(reference, ctx, system, prompt)
+		},
+		Failed: p.failed,
 	})
 	w.view.SetPalette(p.look.palette())
 	w.unwatch = w.live.Subscribe(func(core.SnapshotEvent) { w.changed() })

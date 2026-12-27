@@ -24,7 +24,7 @@ const (
 
 // renderSteps draws a run of thinking and tool calls as one line that unfolds.
 // While the CLI is at it the last steps show under the line.
-func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool, width float32) {
+func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool, width float32, cwd string) {
 	var tools []*core.ToolCall
 	var running *core.ToolCall
 	failed, thought := false, false
@@ -45,7 +45,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 		ui.Column().FillWidth().Gap(11.375).Children(func() {
 			for i, it := range b.items {
 				last := live && i == len(b.items)-1
-				a.renderThinking(p, ps, it, b.thoughts[i], last, last, width)
+				a.renderThinking(p, ps, it, b.thoughts[i], last, last, width, cwd)
 			}
 		})
 		return
@@ -101,7 +101,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 				if it.Kind == core.ItemThinking {
 					last := live && i == len(b.items)-1
 					ui.Column().FillWidth().PadX(toolPadX).Children(func() {
-						a.renderThinking(p, ps, it, b.thoughts[i], last, open || last, width-railInset-2*toolPadX)
+						a.renderThinking(p, ps, it, b.thoughts[i], last, open || last, width-railInset-2*toolPadX, cwd)
 					})
 					continue
 				}
@@ -112,7 +112,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 }
 
 // renderThinking draws what the CLI thought under a line that folds it.
-func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, took time.Duration, live, unfolded bool, width float32) {
+func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, took time.Duration, live, unfolded bool, width float32, cwd string) {
 	title := i18n.T("herdr.chat.thinking", "Thinking")
 	if !live {
 		title = thoughtFor(took)
@@ -134,7 +134,22 @@ func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, t
 			ps.fold(key, open, head)
 		}
 		if open {
-			a.renderMarkdown(p, ps, it.ID, text, width, true)
+			translation := a.translatedText(text, !live && !it.Streaming)
+			switch translation.Mode {
+			case translateTranslation:
+				source := text
+				if translation.Text != "" {
+					source = translation.Text
+				}
+				a.renderMarkdown(p, ps, it.ID, source, width, cwd, true)
+			case translateBilingual:
+				a.renderMarkdown(p, ps, it.ID, text, width, cwd, true)
+				if translation.Text != "" {
+					a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, true)
+				}
+			default:
+				a.renderMarkdown(p, ps, it.ID, text, width, cwd, true)
+			}
 		}
 	})
 }
@@ -292,7 +307,7 @@ func (a *App) renderDiff(p theme.Palette, ps *paneState, key string, d transcrip
 
 // renderSubagent draws work given to a subagent, which stands on its own: what it
 // is to do, and what it was told and answered once unfolded.
-func (a *App) renderSubagent(p theme.Palette, ps *paneState, it core.ChatItem, width float32) {
+func (a *App) renderSubagent(p theme.Palette, ps *paneState, it core.ChatItem, width float32, cwd string) {
 	t := it.Tool
 	text := func(k string) string {
 		s, _ := t.Input[k].(string)
@@ -352,7 +367,7 @@ func (a *App) renderSubagent(p theme.Palette, ps *paneState, it core.ChatItem, w
 				})
 			}
 			if report := strings.TrimSpace(t.Result); report != "" {
-				a.renderMarkdown(p, ps, "report:"+t.ID, report, width-26, true)
+				a.renderMarkdown(p, ps, "report:"+t.ID, report, width-26, cwd, true)
 			}
 			a.renderStrip(p, ps, []*core.ToolCall{t}, 0, 0, 0, 0)
 		})

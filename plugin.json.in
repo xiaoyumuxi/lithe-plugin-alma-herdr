@@ -11,7 +11,7 @@
     "signatureRequirement": "none"
   },
   "permissions": [
-    "backend.launch", "editor.open", "output.write", "ui.contribute", "window.show", "workspace.metadata",
+    "ai.generate", "backend.launch", "editor.open", "output.write", "ui.contribute", "window.show", "workspace.metadata",
     "workspace.requestTrust"
   ],
   "activationEvents": [

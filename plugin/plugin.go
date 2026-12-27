@@ -5,6 +5,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -233,6 +234,30 @@ func (p *plugin) leave(id string) func() {
 	w := p.workspaces[id]
 	delete(p.workspaces, id)
 	return w.close()
+}
+
+// translate asks Lithe's configured AI provider for one text. The host keeps the
+// provider, model and credential; only the prompt and the answer cross here.
+func (p *plugin) translate(at lithe.WorkspaceContext, ctx context.Context, system, prompt string) (string, error) {
+	cancellation := lithe.NewCancellation()
+	stop := context.AfterFunc(ctx, cancellation.Cancel)
+	defer stop()
+	params := map[string]any{"prompt": prompt}
+	if system != "" {
+		params["system"] = system
+	}
+	raw, err := p.host.WithCancellation(cancellation).AI().Generate(at, params)
+	if err != nil {
+		if errors.Is(err, lithe.ErrCancelled) {
+			return "", ctx.Err()
+		}
+		return "", err
+	}
+	var answer struct{ Text string }
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return "", err
+	}
+	return answer.Text, nil
 }
 
 // failed records why something did not work, in Lithe's log. It takes a code, not

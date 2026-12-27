@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -77,6 +78,15 @@ func chatBlocks(items []core.ChatItem, working bool) []chatBlock {
 					b.pictures, b.text = sentPictures(it)
 				case core.ItemAssistant:
 					b.pictures = transcript.ImagePathsIn(it.Text)
+					if rendered := markdownImageDestinations(it.Text); len(rendered) > 0 {
+						kept := b.pictures[:0]
+						for _, path := range b.pictures {
+							if !rendered[path] && !rendered[filepath.Clean(path)] {
+								kept = append(kept, path)
+							}
+						}
+						b.pictures = kept
+					}
 				}
 				blocks = append(blocks, b)
 			}
