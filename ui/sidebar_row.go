@@ -56,7 +56,7 @@ func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing fl
 		trailing = max(trailing, 2*rowActionWidth+rowActionGap)
 	}
 	ui.Key("row-" + s.ID)
-	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().Height(theme.RowHeight).PadX(8).Gap(5).Radius(theme.RadiusRow).
+	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().Height(theme.RowHeight).PadX(8).Gap(7).Radius(theme.RadiusRow).
 		Items(ui.Center)
 	a.tipOn(row, a.rowTip(s, now))
 	if active {
@@ -254,15 +254,19 @@ func (a *App) rowPart(s core.Session, name, tip string, draw func()) (clicked bo
 func (a *App) renderPullRequest(p theme.Palette, s core.Session) (clicked bool) {
 	pr := *s.PullRequest
 	number := "#" + strconv.Itoa(pr.Number)
-	return a.rowPart(s, "pull-request", tipLine(number+" "+pr.Title), func() {
-		icon := iconPullRequest
-		if pr.State == core.PRMerged {
-			icon = iconGitMerge
-		}
-		ink := prInk(p, pr).WithAlpha(.85)
-		ui.Icon(icon).Size(rowMark, rowMark).Color(ink).Shrink(0).MarginRight(1)
-		ui.Text(number).FontSize(theme.FontMeta).Color(ink).Shrink(0)
+	icon := iconPullRequest
+	if pr.State == core.PRMerged {
+		icon = iconGitMerge
+	}
+	ink := prInk(p, pr).WithAlpha(.85)
+	// Keep the icon in the row's click target. Only the number needs its own tip.
+	ui.Row().Items(ui.Center).Shrink(0).Gap(2).Children(func() {
+		ui.Icon(icon).Size(rowMark, rowMark).Color(ink).Shrink(0)
+		clicked = a.rowPart(s, "pull-request", tipLine(number+" "+pr.Title), func() {
+			ui.Text(number).FontSize(theme.FontMeta).Color(ink).Shrink(0)
+		})
 	})
+	return clicked
 }
 
 // renderLandedMark is a warm branch while work is out of the default branch, and
