@@ -234,6 +234,12 @@ func (a *App) rowAction(p theme.Palette, s core.Session, label string, icon gfx.
 // renderHealth draws what holds a conversation up that no dialog asks about, and
 // reports whether there is something.
 func (a *App) renderHealth(p theme.Palette, sess core.Session, ps *paneState) bool {
+	if retry := sess.StreamRetry; retry != nil {
+		if backend, ok := a.backend.(interface{ ResolveStream(string, string, bool) }); ok {
+			renderStreamRetry(p, *retry, a.clock(), func(resume bool) { backend.ResolveStream(sess.ID, retry.NoticeID, resume) })
+			return true
+		}
+	}
 	r, now := a.resumer(sess), a.clock()
 	if r == nil {
 		return false
@@ -247,6 +253,29 @@ func (a *App) renderHealth(p theme.Palette, sess core.Session, ps *paneState) bo
 		return true
 	}
 	return false
+}
+
+func renderStreamRetry(p theme.Palette, retry core.StreamRetry, now time.Time, resolve func(bool)) {
+	line := i18n.T("lithe.stream.failed", "Connection lost. Automatic retries exhausted.")
+	if !retry.At.IsZero() {
+		ui.Canvas().RequestFrameIn(countdownStep(retry.At, now))
+		line = i18n.T("lithe.stream.waiting", "Connection lost. Waiting for Codex…")
+		if retry.At.After(now) {
+			line = i18n.T("lithe.stream.retry", "Connection lost. Retry {{n}} in {{time}}", "n", fmt.Sprint(retry.Attempt), "time", countdown(retry.At, now))
+		}
+	}
+	ui.Key("stream-retry")
+	healthCard(p, ui.Column()).Pad(9).Gap(6).Children(func() {
+		ui.Wrap(line).FontSize(theme.FontBody).Color(p.Foreground)
+		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
+			if healthButton(p, "continue", iconRotateCw, i18n.T("herdr.snooze.resumeNow", "Resume now"), !retry.At.IsZero() && !retry.At.After(now)) {
+				resolve(true)
+			}
+			if healthButton(p, "cancel", iconX, i18n.T("common.cancel", "Cancel"), false) {
+				resolve(false)
+			}
+		})
+	})
 }
 
 func healthCard(p theme.Palette, box ui.Box) ui.Box {

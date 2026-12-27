@@ -63,6 +63,7 @@ type launchChoice struct {
 
 // liveState is what a session needs to be talked to, not only read.
 type liveState struct {
+	stream     streamState
 	pollMu     sync.Mutex
 	outbox     []outMessage
 	echoes     []core.ChatItem // sent from here, not in the transcript yet
@@ -175,7 +176,15 @@ const echoSlack = 10 * time.Second
 func (st *sessionState) dropEchoes(items []core.ChatItem) {
 	for _, it := range items {
 		if it.Kind == core.ItemUser || it.Command == "input" {
-			st.dropEcho(it.Text, it.Time)
+			echo := st.dropEcho(it.Text, it.Time)
+			if st.session.Agent == core.AgentCodex {
+				if echo != "" && echo == st.live.stream.echo && it.Command == "" {
+					st.live.stream.owned = true
+					st.live.stream.echo = ""
+				} else if st.live.stream.echo == "" {
+					st.clearStreamRetry()
+				}
+			}
 		}
 	}
 }
@@ -188,7 +197,7 @@ func (st *sessionState) dropQueuedEchoes(queued []core.QueuedMessage) {
 
 // dropEcho settles the echo of text. An equal message from before it was sent
 // ("continue", again) is not the one.
-func (st *sessionState) dropEcho(text string, at time.Time) {
+func (st *sessionState) dropEcho(text string, at time.Time) string {
 	text = squeeze(text)
 	for i, e := range st.live.echoes {
 		if e.Kind != core.ItemUser || e.Queued || !at.IsZero() && at.Before(e.Time.Add(-echoSlack)) {
@@ -196,9 +205,10 @@ func (st *sessionState) dropEcho(text string, at time.Time) {
 		}
 		if strings.Contains(text, squeeze(e.Text)) {
 			st.live.echoes = append([]core.ChatItem(nil), st.live.echoes[i+1:]...)
-			return
+			return e.ID
 		}
 	}
+	return ""
 }
 
 // showChoice keeps showing the settings picked here until a reply written after
@@ -614,6 +624,7 @@ func (b *LiveBackend) launch(ctx context.Context, id string, base core.LaunchSpe
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	st.clearStreamRetry()
 	st.driver = driver
 	st.live.launchedAt = started
 	st.live.delivered = false
@@ -724,22 +735,8 @@ func (b *LiveBackend) SendMessage(ctx context.Context, sessionID string, text st
 		b.mu.Unlock()
 		return errors.New("a terminal cannot take a chat message")
 	}
-	now := time.Now()
-	echoID := fmt.Sprintf("echo-%d", b.nextSessID.Add(1))
-	st.live.outbox = append(st.live.outbox, outMessage{echoID: echoID, text: text})
-	st.live.echoes = append(st.live.echoes, core.ChatItem{
-		ID:         echoID,
-		Kind:       core.ItemUser,
-		Text:       text,
-		OnTerminal: true,
-		Queued:     true,
-		Time:       now,
-	})
-	st.session.Suggestion = ""
-	st.session.LastActive = now
-	if st.session.TurnTitle == "" {
-		st.session.TurnTitle = core.TruncateMiddle(squeeze(text), 72)
-	}
+	st.clearStreamRetry()
+	b.enqueue(st, text)
 	alive := st.driver != nil && st.driver.Alive()
 	b.mu.Unlock()
 
@@ -756,6 +753,26 @@ func (b *LiveBackend) SendMessage(ctx context.Context, sessionID string, text st
 	}
 	b.emit(core.SnapshotEvent{SessionID: sessionID, Kind: "chat"})
 	return nil
+}
+
+// enqueue adds a message and its echo together under b.mu.
+func (b *LiveBackend) enqueue(st *sessionState, text string) {
+	now := time.Now()
+	echoID := fmt.Sprintf("echo-%d", b.nextSessID.Add(1))
+	st.live.outbox = append(st.live.outbox, outMessage{echoID: echoID, text: text})
+	st.live.echoes = append(st.live.echoes, core.ChatItem{
+		ID:         echoID,
+		Kind:       core.ItemUser,
+		Text:       text,
+		OnTerminal: true,
+		Queued:     true,
+		Time:       now,
+	})
+	st.session.Suggestion = ""
+	st.session.LastActive = now
+	if st.session.TurnTitle == "" {
+		st.session.TurnTitle = core.TruncateMiddle(squeeze(text), 72)
+	}
 }
 
 // deliver types the next waiting message, when the CLI can take it.
@@ -813,6 +830,9 @@ func (b *LiveBackend) entered(id string, st *sessionState, driver pty.Driver, ec
 	now := time.Now()
 	st.live.outbox = st.live.outbox[1:]
 	st.live.delivered = true
+	if st.session.Agent == core.AgentCodex {
+		st.live.stream.echo = echoID
+	}
 	st.live.actedAt = now
 	for i := range st.live.echoes {
 		if st.live.echoes[i].ID == echoID {

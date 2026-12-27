@@ -590,4 +590,3 @@ func markdownImageDestinations(text string) map[string]bool {
 	}
 	return out
 }
-

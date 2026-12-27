@@ -463,6 +463,7 @@ func (b *LiveBackend) load(id string) {
 		st.showChoice()
 	}
 	st.dropEchoes(page.Items)
+	st.streamStopped(b.now())
 	st.session.TurnTitle = turnTitle
 	if todos, ok := core.ExtractTodosFromItems(page.Items); ok {
 		st.session.Todos = todos
@@ -659,6 +660,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 	if len(page.Items) > 0 {
 		st.dropEchoes(page.Items)
 		st.mergeTail(page.Items, page.HasMore)
+		st.streamStopped(b.now())
 		if todos, ok := core.ExtractTodosFromItems(st.items); ok {
 			st.session.Todos = todos
 		}
@@ -823,6 +825,12 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	sess.Status = next
 	sess.BlockedKind = nextBlockedKind
 	sess.UsageLimit = hit
+	if sess.StreamRetry != nil {
+		if b.retryStream(st, b.now()) {
+			chatChanged = true
+		}
+		metaChanged = metaChanged || sess.StreamRetry == nil
+	}
 	if promptChanged || metaChanged {
 		sess.LastActive = now
 	}
@@ -1120,6 +1128,7 @@ func (b *LiveBackend) StopTurn(ctx context.Context, sessionID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	b.cancelStream(sessionID)
 	driver, err := b.requireDriver(sessionID)
 	if err != nil {
 		return err
@@ -1161,6 +1170,7 @@ func (b *LiveBackend) SetTerminalColors(colors core.TerminalColors) {
 // SendTerminalText keeps each IME commit or paste intact. Only a paste may
 // carry bracketed-paste markers.
 func (b *LiveBackend) SendTerminalText(sessionID, text string, paste bool) error {
+	b.cancelStream(sessionID)
 	driver, err := b.requireDriver(sessionID)
 	if err != nil {
 		return err
@@ -1173,6 +1183,7 @@ func (b *LiveBackend) SendTerminalText(sessionID, text string, paste bool) error
 
 // SendTerminalKeys sends raw named keys to the live PTY for Terminal fallback mode.
 func (b *LiveBackend) SendTerminalKeys(sessionID string, keys ...string) error {
+	b.cancelStream(sessionID)
 	driver, err := b.requireDriver(sessionID)
 	if err != nil {
 		return err

@@ -22,7 +22,7 @@ type pullRequest struct {
 func (p pullRequest) keep() time.Duration {
 	switch {
 	case !p.found:
-		return 10 * time.Minute
+		return time.Minute
 	case p.State == core.PRMerged:
 		return time.Hour
 	case p.State != core.PROpen:
@@ -37,6 +37,16 @@ var (
 	ghAuth = regexp.MustCompile(`(?i)gh auth login|not logged in|authentication`)
 	ghNone = regexp.MustCompile(`(?i)no pull requests found|could not determine|not a git repository|none of the git remotes|no git remotes`)
 )
+
+// SessionBranch follows a live worktree through git switch. Codex records
+// the branch at launch, often the default branch before work began. Keep a
+// specific historical branch when another session now uses that directory.
+func (f Folder) SessionBranch(recorded string, attached bool) string {
+	if f.Branch != "" && (attached || recorded == "") {
+		return f.Branch
+	}
+	return recorded
+}
 
 // PullRequest is the pull request that branch of the repository of f, read from
 // dir, is on. A merged or closed one counts only while the branch still stands

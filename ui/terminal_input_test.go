@@ -50,3 +50,63 @@ func TestTerminalPasteAndControlKeys(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestTerminalSelectionAndLinks(t *testing.T) {
+	a, b, sess := openScreen(t, core.AgentCodex)
+	b.term.SetScreen("hello 中文\n\nworld localhost:8080/path.")
+	repaint(t, sess)
+	v := &a.pane("s1").term
+	x, y := v.origin.X+v.grid.cellW/4, v.origin.Y+v.grid.line/2
+	if err := sess.DoubleClick(x+2*v.grid.cellW, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Keys(primaryKey() + "+c"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, sess)
+	if got := sess.Driver().Clipboard(); got != "hello" {
+		t.Fatalf("word copy got %q", got)
+	}
+	start, end, bottom := x+6*v.grid.cellW, x+5*v.grid.cellW, y+2*v.grid.line
+	if err := sess.Press(start, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Move(end, bottom); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Release(end, bottom); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Keys("ctrl+shift+c"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, sess)
+	if got := sess.Driver().Clipboard(); got != "中文\n\nworld" {
+		t.Fatalf("drag copy got %q (selection %q)", got, v.selectedText())
+	}
+	if len(b.term.Sent()) > 0 {
+		t.Fatal("copy sent keys to the terminal")
+	}
+	if err := sess.Click(x+10*v.grid.cellW, bottom); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, sess)
+	if url, ok := sess.Driver().LastOpenedURL(); !ok || url != "http://localhost:8080/path" {
+		t.Fatalf("opened %q", url)
+	}
+}
+
+func TestTerminalSelectionFollowsHistory(t *testing.T) {
+	a, b, sess := openScreen(t, core.AgentCodex)
+	b.term.SetScreen("中文 abc")
+	repaint(t, sess)
+	v := &a.pane("s1").term
+	if err := sess.DoubleClick(v.origin.X+5.5*v.grid.cellW, v.origin.Y+v.grid.line/2); err != nil {
+		t.Fatal(err)
+	}
+	b.print(1, 80)
+	repaint(t, sess)
+	if v.above == 0 || v.selectedText() != "abc" {
+		t.Fatalf("history selection %q", v.selectedText())
+	}
+}

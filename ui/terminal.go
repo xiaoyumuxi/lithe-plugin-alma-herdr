@@ -17,6 +17,7 @@ import (
 
 // termView is how the terminal of one conversation is looked at.
 type termView struct {
+	terminalSelection
 	handlers ui.Handlers
 	preedit  window.TextState
 	bound    bool
@@ -66,6 +67,8 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 	if !view.bound {
 		view.bound = true
 		view.handlers.Role = gfx.RoleTerminal
+		view.handlers.Pointer = view.pointer
+		view.history = func(from, count int) [][]core.TerminalCell { return a.backend.TerminalHistory(sess.ID, from, count) }
 		view.handlers.Cursor = gfx.PointerCursorText
 		view.handlers.Text = func(window.TextInputContext) *window.TextInput {
 			return &window.TextInput{
@@ -78,6 +81,9 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 			}
 		}
 		view.handlers.Key = func(ev gfx.KeyEvent) gfx.EventResult {
+			if view.selectionKey(ev) {
+				return gfx.EventResult{Handled: true, Repaint: true}
+			}
 			if pages := view.turnsPage(ev); pages != 0 {
 				view.pages += pages
 				return gfx.EventResult{Handled: true, Repaint: true}
@@ -86,6 +92,7 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 			if key == "" {
 				return gfx.EventResult{}
 			}
+			view.selection.Clear()
 			view.panned, view.toEnd = false, true
 			a.report(a.backend.SendTerminalKeys(sess.ID, key))
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -120,7 +127,9 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 				Children(func() {
 					// The control is around what scrolls: inside, moving the focus to it
 					// would scroll to its first line.
-					ui.Control("Terminal", &view.handlers).AutoFocus().Fill().Children(func() {
+					control := ui.Control("Terminal", &view.handlers).AutoFocus().Fill()
+					a.terminalActions(control, view)
+					control.Children(func() {
 						a.renderTerminalLines(p, sess, view, snap)
 					})
 					a.renderNotice(p, 0)
@@ -143,12 +152,14 @@ func (a *App) terminalText(id string, view *termView, ev window.TextEvent) windo
 	case window.TextInsert, window.TextPaste:
 		view.preedit = window.TextState{}
 		if ev.Text != "" {
+			view.selection.Clear()
 			view.panned, view.toEnd = false, true
 			a.report(a.backend.SendTerminalText(id, ev.Text, ev.Kind == window.TextPaste))
 			return window.TextState{Redraw: true}
 		}
 	case window.TextCommandEvent:
 		if key := mapTerminalCommand(ev.Command); key != "" && !view.preedit.Composing {
+			view.selection.Clear()
 			view.panned, view.toEnd = false, true
 			a.report(a.backend.SendTerminalKeys(id, key))
 			return window.TextState{Redraw: true}
@@ -199,9 +210,9 @@ func (a *App) renderTerminalLines(p theme.Palette, sess core.Session, view *term
 				Y:     view.origin.Y + float32(snap.Above+snap.CursorRow)*grid.line,
 				Width: grid.cellW, Height: grid.line,
 			}
-			grid.paint(d.Canvas, view.origin, snap, rows, func(from, count int) [][]core.TerminalCell {
-				return a.backend.TerminalHistory(sess.ID, snap.AboveFirst+from, count)
-			})
+			view.lines = snap.Lines
+			view.end = view.first + rows
+			view.paint(d.Canvas, snap, rows)
 		})
 	})
 }
@@ -404,7 +415,8 @@ func luminance(c gfx.Color) float64 {
 
 // paint draws the rows that can be seen of the lines above the screen and the
 // screen itself. The first cell is at origin.
-func (g terminalGrid) paint(canvas *gfx.Canvas, origin gfx.Rect, snap core.TerminalSnapshot, rows int, above func(from, count int) [][]core.TerminalCell) {
+func (v *termView) paint(canvas *gfx.Canvas, snap core.TerminalSnapshot, rows int) {
+	g, origin := v.grid, v.origin
 	seen, ok := canvas.ClipBounds()
 	if !ok || seen.Width <= 0 || seen.Height <= 0 {
 		return
@@ -413,9 +425,11 @@ func (g terminalGrid) paint(canvas *gfx.Canvas, origin gfx.Rect, snap core.Termi
 
 	from := max(0, int((seen.Y-origin.Y)/g.line))
 	to := min(rows, int((seen.Y+seen.Height-origin.Y)/g.line)+1)
-	if from < snap.Above {
-		for i, row := range above(from, min(to, snap.Above)-from) {
-			g.paintRow(canvas, row, origin.X, origin.Y+float32(from+i)*g.line)
+	if from < min(to, snap.Above) {
+		for i, row := range v.history(v.first+from, min(to, snap.Above)-from) {
+			y := origin.Y + float32(from+i)*g.line
+			g.paintRow(canvas, row, origin.X, y)
+			v.decorate(canvas, v.first+from+i, terminalLine(row), y)
 		}
 	}
 	for r := max(from, snap.Above); r < to; r++ {
@@ -426,6 +440,7 @@ func (g terminalGrid) paint(canvas *gfx.Canvas, origin gfx.Rect, snap core.Termi
 			canvas.Label(snap.Lines[at], gfx.Rect{X: origin.X, Y: y, Width: max(seen.Width, float32(snap.Cols)*g.cellW), Height: g.line},
 				gfx.TextStyle{Size: g.font, Color: g.look.Foreground, Mono: true, MonoFace: g.look.Face})
 		}
+		v.decorate(canvas, v.first+r, v.lineAt(v.first+r), y)
 	}
 
 	if snap.CursorRow >= 0 && snap.CursorCol >= 0 {

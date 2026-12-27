@@ -273,12 +273,12 @@ func (a *App) renderPromptOption(p theme.Palette, sessionID string, ps *paneStat
 	if active {
 		ink, bg = p.Foreground, p.ActiveOption
 	}
-	ui.Key("option-" + strconv.Itoa(index) + "-" + o.Number)
 	number := func() {
 		if !pr.Bare {
 			ui.Text(o.Number).FontSize(12).Color(p.MutedForeground.WithAlpha(.6)).Width(numberWidth(pr)).Shrink(0)
 		}
 	}
+	ui.Key("option-" + strconv.Itoa(index) + "-" + o.Number)
 	switch {
 	case o.Value != "":
 		a.renderPromptField(p, sessionID, ps, pr, index, ink, bg)
