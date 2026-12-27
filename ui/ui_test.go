@@ -107,6 +107,36 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 	}
 }
 
+type sharedWorkspaceStore struct {
+	*DemoStore
+	shared []core.Workspace
+}
+
+func (s *sharedWorkspaceStore) Workspaces() []core.Workspace { return s.shared }
+
+func TestAllChipDoesNotMutateBackendWorkspaces(t *testing.T) {
+	store := NewDemoStore()
+	shared := append(store.Workspaces(), core.Workspace{ID: "ws-empty", Label: "empty", Folder: "/Users/me/code/empty"})
+	want := slices.Clone(shared)
+	backend := &sharedWorkspaceStore{DemoStore: store, shared: shared}
+	app, sess := openTestSession(t, Options{Backend: backend, Mode: theme.ModeLight, Workspace: "/Users/me/code/alma"})
+	if app.SelectedWorkspace() != "ws-alma" {
+		t.Fatalf("selectedWorkspace = %q, want ws-alma", app.SelectedWorkspace())
+	}
+	if err := sess.ClickLabel("All"); err != nil {
+		t.Fatalf("click All chip: %v", err)
+	}
+	if app.SelectedWorkspace() != "" {
+		t.Fatalf("selectedWorkspace = %q, want empty (All)", app.SelectedWorkspace())
+	}
+	if !slices.Equal(backend.shared, want) {
+		t.Fatalf("backend workspaces changed: %v, want %v", backend.shared, want)
+	}
+	if !sess.HasText("Settings store in Go") {
+		t.Error("expected herdr session back after selecting All")
+	}
+}
+
 func TestWorkspaceFilterChips(t *testing.T) {
 	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
 
