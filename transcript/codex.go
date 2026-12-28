@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -65,12 +66,7 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 
 		etype := strField(e, "type")
 		if etype == "compacted" {
-			acc.push(core.ChatItem{
-				ID:   lineItemID(),
-				Kind: core.ItemNotice,
-				Time: when,
-				Text: "Context compacted",
-			})
+			acc.codexCompacted(lineItemID(), when, strField(pl, "message"))
 			return
 		}
 		if etype == "event_msg" {
@@ -188,6 +184,36 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 	})
 
 	return acc.finish()
+}
+
+// codexCompacted is the context's compaction. Done on the computer (any provider
+// but OpenAI's own), it writes the summary the conversation goes on from as a reply
+// like any other, then this record with the same text after a preface of Codex's.
+// That reply becomes the marker, with the text inside, so that pages of notes to
+// itself aren't read as an answer (parse_codex.go of Alma, as of 3bf6b2f6).
+func (a *parseAccum) codexCompacted(id string, when time.Time, message string) {
+	const marker = "Context compacted"
+	summary := trimSpace(stripCodexCitations(message))
+	said := a.said
+	a.said = nil
+	if summary != "" && said != nil && strings.HasSuffix("\n"+summary, "\n"+said.Text) {
+		notice := core.ChatItem{ID: said.ID, Kind: core.ItemNotice, Time: said.Time, Text: marker, Summary: said.Text}
+		if a.usage.reply == said {
+			a.usage.reply = nil
+		}
+		if slices.Contains(a.out, said) {
+			*said = notice
+		} else { // sent in an earlier read: it goes out again under its id
+			a.push(notice)
+		}
+		return
+	}
+	if strings.HasPrefix(summary, "Another language model started") {
+		if _, rest, ok := strings.Cut(summary, "\n"); ok {
+			summary = trimSpace(rest)
+		}
+	}
+	a.push(core.ChatItem{ID: id, Kind: core.ItemNotice, Time: when, Text: marker, Summary: summary})
 }
 
 func codexMemoryCitations(text string) string {
@@ -525,6 +551,7 @@ func codexHomes(opts DiscoverOptions) []string {
 }
 
 func codexMatchesSessionID(filename, sessionID string) bool {
+	filename = strings.TrimSuffix(filename, codexPacked)
 	if !strings.HasPrefix(filename, "rollout-") || !strings.HasSuffix(filename, ".jsonl") {
 		return false
 	}
@@ -553,6 +580,7 @@ func (c *CodexParser) FindTranscript(sessionID, _ string, opts DiscoverOptions) 
 			if err != nil {
 				return nil
 			}
+			p = strings.TrimSuffix(p, codexPacked)
 			mt := fi.ModTime().UnixNano()
 			if best == "" || mt > bestMod || (mt == bestMod && p > best) {
 				best, bestMod = p, mt
@@ -571,12 +599,12 @@ func (c *CodexParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, error
 			if err != nil || d.IsDir() {
 				return nil
 			}
-			name := d.Name()
+			name := strings.TrimSuffix(d.Name(), codexPacked)
 			if !strings.HasPrefix(name, "rollout-") || !strings.HasSuffix(name, ".jsonl") {
 				return nil
 			}
 			if fi, err := d.Info(); err == nil {
-				files = append(files, scanFile{path: p, mod: fi.ModTime(), size: fi.Size()})
+				files = append(files, scanFile{path: strings.TrimSuffix(p, codexPacked), mod: fi.ModTime(), size: fi.Size()})
 			}
 			return nil
 		})
@@ -584,6 +612,11 @@ func (c *CodexParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, error
 	return finishScan(files, opts, func(f scanFile, ds *DiscoveredSession) bool {
 		// The first line carries the whole system prompt, so it can be long.
 		head, _ := readHeadBytes(f.path, headLineMax)
+		if packed, ok := packedPath(f.path); ok && f.size < 64<<10 {
+			if all, whole, err := packedHead(packed, headLineMax); err == nil && whole && bytes.Count(all, []byte{'\n'}) < 2 {
+				return false // nothing was ever said in it
+			}
+		}
 		ds.Agent = core.AgentCodex
 		var own bool
 		ds.SessionID, ds.Cwd, own = parseCodexSessionMeta(head, filepath.Base(f.path))

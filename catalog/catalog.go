@@ -1,6 +1,6 @@
 // Package catalog says what each coding agent's CLI offers: the models and
 // thinking levels it can run on, what it starts on, the commands its "/"
-// lists and the skills or subagents its "$" and "@" do. All of it is read
+// lists and the skills and subagents its "$" and "@" do. All of it is read
 // from the CLI itself or from the files it reads, never guessed.
 //
 // Ported from Alma's Herdr (github.com/yetone/alma, MIT; see LICENSE.alma):
@@ -11,6 +11,7 @@ package catalog
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -140,24 +141,49 @@ func (c *Catalog) Commands(agent, cwd string) []SlashCommand {
 	return a.commands
 }
 
-// Mentions is agent's list after its MentionSigil: codex's skills, Claude
-// Code's subagents.
-func (c *Catalog) Mentions(agent, cwd string) []SlashCommand {
-	if MentionSigil(agent) == "" {
-		return nil
+// Skills is what agent's skills are called in cwd, for "$"; SkillText is how
+// one is asked for.
+func (c *Catalog) Skills(agent, cwd string) []SlashCommand {
+	switch agent {
+	case "codex", "opencode":
+	default: // its "/" list has them
+		var out []SlashCommand
+		for _, cmd := range c.Commands(agent, cwd) {
+			if cmd.Source == "skill" {
+				cmd.Name = strings.TrimPrefix(cmd.Name, "skill:")
+				out = append(out, cmd)
+			}
+		}
+		return out
 	}
-	key := answerKey{"mentions", agent, absOr(cwd)}
+	key := answerKey{"skills", agent, absOr(cwd)}
 	return c.ask(key, func() answer {
 		if agent == "codex" {
 			return answer{commands: codexSkills(c.commandRoots(key.cwd))}
 		}
-		return answer{commands: claudeAgents(c.commandRoots(key.cwd))}
+		return answer{commands: openCodeSkills(c.commandRoots(key.cwd))}
+	}).commands
+}
+
+// Subagents is the subagents a message to agent can name in cwd, nil for an
+// agent whose "@" has none.
+func (c *Catalog) Subagents(agent, cwd string) []SlashCommand {
+	if agent != "claude" && agent != "opencode" {
+		return nil
+	}
+	key := answerKey{"subagents", agent, absOr(cwd)}
+	return c.ask(key, func() answer {
+		if agent == "claude" {
+			return answer{commands: claudeAgents(c.commandRoots(key.cwd))}
+		}
+		return answer{commands: openCodeAgents(c.commandRoots(key.cwd))}
 	}).commands
 }
 
 func (c *Catalog) commandRoots(cwd string) commandRoots {
 	r := c.configRoots(cwd)
-	return commandRoots{home: rootsHome(r), cwd: r.Cwd, claudeConfigDir: absOr(r.Env["CLAUDE_CONFIG_DIR"]), codexHome: absOr(r.Env["CODEX_HOME"])}
+	return commandRoots{home: rootsHome(r), cwd: r.Cwd, claudeConfigDir: absOr(r.Env["CLAUDE_CONFIG_DIR"]), codexHome: absOr(r.Env["CODEX_HOME"]),
+		xdgConfig: absOr(r.Env["XDG_CONFIG_HOME"])}
 }
 
 func absOr(dir string) string {

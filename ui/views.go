@@ -72,7 +72,8 @@ func (a *App) ChatTitle() string {
 func (a *App) Waiting() bool {
 	now := time.Now()
 	return slices.ContainsFunc(a.listedSessions(), func(s core.Session) bool {
-		return s.NeedsAttention() && a.prefs.putOffUntil(prefsKey(s), now).IsZero()
+		off, _ := a.prefs.putOffStill(s, now)
+		return s.NeedsAttention() && !off
 	})
 }
 

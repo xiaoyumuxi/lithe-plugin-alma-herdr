@@ -28,33 +28,109 @@ func ComposerReady(agent core.AgentKind, screen string) bool {
 	if InputBoxBelow(lines, -1) {
 		return true
 	}
+	if agent == core.AgentPi {
+		_, ok := piComposer(lines)
+		return ok
+	}
 	return agent == core.AgentOmp && ompComposerRow(lines)
+}
+
+var (
+	// "─── ↑ 3 more ───" is the edge of a box that shows only a part of its text.
+	rePiEdge = regexp.MustCompile(`^─{3,}( [↑↓] \d+ more ─*)?$`)
+	// "↑4 ↓4 0.0%/200k (auto)", or the folder in the line before it.
+	rePiFooter = regexp.MustCompile(`(\d%|\?)/\d+(\.\d+)?[kM]\b|^(~|/|[A-Za-z]:\\)\S*( \(.+\))?$`)
+	rePiHint   = regexp.MustCompile(`(?i)\besc(ape)?\b.*\b(cancel|close|back)\b`)
+)
+
+// piComposer is the text in pi's input box: what is between two rules, without a
+// mark before it, over the folder and the use of the context. pi puts its dialogs
+// in the same place; they have a "→" at the choice, or say how to cancel.
+func piComposer(lines []string) (string, bool) {
+	bottom, footer := -1, false
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(lines[i])
+		if !rePiEdge.MatchString(t) {
+			footer = footer || bottom < 0 && rePiFooter.MatchString(t)
+			if bottom >= 0 && (strings.HasPrefix(t, "→ ") || rePiHint.MatchString(t)) {
+				return "", false
+			}
+			continue
+		}
+		if bottom >= 0 && i+1 < bottom {
+			return bare(strings.Join(lines[i+1:bottom], "")), true
+		}
+		if bottom >= 0 || !footer {
+			return "", false
+		}
+		bottom = i
+	}
+	return "", false
 }
 
 // OpenCode frames both user messages and the composer with a heavy left rail.
 // Only the composer ends in the model row, lower edge and idle key hints.
 func openCodeComposer(lines []string) (string, bool) {
+	from, to, ok := openCodeBox(lines)
+	if !ok {
+		return "", false
+	}
+	return bare(strings.Join(lines[from:to], "")), true
+}
+
+// openCodeBox is the lines the composer's text is in.
+func openCodeBox(lines []string) (from, to int, ok bool) {
 	for i := len(lines) - 2; i >= 4; i-- {
 		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "╹▀▀") {
 			continue
 		}
 		footer := strings.ToLower(lines[i+1])
 		if !strings.Contains(footer, "ctrl+p commands") || strings.Contains(footer, "interrupt") {
-			return "", false
+			return 0, 0, false
 		}
 		if !strings.Contains(lines[i-1], " · ") || strings.TrimSpace(lines[i-2]) != "┃" {
-			return "", false
+			return 0, 0, false
 		}
 		start := i - 3
-		for start >= 0 && strings.HasPrefix(strings.TrimSpace(lines[start]), "┃") {
+		for start >= 0 && strings.HasPrefix(strings.TrimSpace(lines[start]), "┃") && !isOpenCodeChoice(lines[start]) {
 			start--
 		}
 		if start+1 >= i-3 {
-			return "", false
+			return 0, 0, false
 		}
-		return bare(strings.Join(lines[start+1:i-2], "")), true
+		return start + 1, i - 2, true
 	}
-	return "", false
+	return 0, 0, false
+}
+
+// isOpenCodeChoice reports whether line is a row of the list over the composer,
+// which has an edge on both sides.
+func isOpenCodeChoice(line string) bool {
+	t := strings.TrimSpace(line)
+	return strings.HasPrefix(t, "┃") && strings.HasSuffix(t, "┃") && len(t) > 2*len("┃")
+}
+
+// OpenCodeChoices is what OpenCode's list for "@" has, from the top, where its
+// mark starts: paths, and the names of skills and subagents without the "@".
+func OpenCodeChoices(screen string) []string {
+	lines := blankHcNotes(strings.Split(StripAnsi(screen), "\n"))
+	from, _, ok := openCodeBox(lines)
+	if !ok {
+		return nil
+	}
+	top := from
+	for top > 0 && isOpenCodeChoice(lines[top-1]) {
+		top--
+	}
+	var out []string
+	for _, line := range lines[top:from] {
+		row := strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "┃"))
+		if name, ok := strings.CutPrefix(row, "@"); ok {
+			row, _, _ = strings.Cut(name, " ")
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // "GPT-6.3 Astra low · ~/Dev/demo", on Windows "~\Dev\demo" or "D:\demo"

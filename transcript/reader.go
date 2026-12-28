@@ -46,6 +46,7 @@ type Reader struct {
 	offset       int64
 	oldestOffset int64
 	tools        map[string]*core.ChatItem
+	said         *core.ChatItem // the last reply read
 }
 
 // NewReader constructs a Reader bound to parser and path.
@@ -96,8 +97,12 @@ func (r *Reader) ReadInitial(want int) (*Page, error) {
 	r.turn = turn
 	r.oldestOffset = page.Start
 	r.offset = page.End
-	r.tools = map[string]*core.ChatItem{}
+	r.tools, r.said = map[string]*core.ChatItem{}, nil
 	for i := range page.Items {
+		if page.Items[i].Kind == core.ItemAssistant {
+			said := cloneChatItem(&page.Items[i])
+			r.said = &said
+		}
 		if page.Items[i].Tool != nil && !page.Items[i].Tool.Done {
 			cp := cloneChatItem(&page.Items[i])
 			r.tools[cp.Tool.ID] = &cp
@@ -159,7 +164,10 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 		}
 		return page.Items, page.End, nil
 	}
-	f, err := os.Open(r.path)
+	if _, ok := packedPath(r.path); ok && offset > 0 {
+		return nil, offset, nil // Codex unpacks it before it writes to it again
+	}
+	f, err := openTranscript(r.path)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -171,7 +179,7 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 	}
 	if sz < offset {
 		offset = 0
-		r.turn = turnUsage{}
+		r.turn, r.said = turnUsage{}, nil
 		r.tools = map[string]*core.ChatItem{}
 	}
 	if sz == offset {
@@ -191,9 +199,10 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 		Sidechain: r.sidechain,
 		Tools:     r.tools,
 		turn:      r.turn,
+		said:      r.said,
 	}
 	items := r.parser.ParseLines(complete, state)
-	r.turn = state.turn
+	r.turn, r.said = state.turn, state.said
 	return items, offset + int64(len(complete)), nil
 }
 
@@ -215,7 +224,7 @@ func (r *Reader) readBefore(end int64, want int, tail *turnUsage) (*Page, error)
 	if want <= 0 {
 		want = 40
 	}
-	f, err := os.Open(r.path)
+	f, err := openTranscript(r.path)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +305,7 @@ func (r *Reader) ReadSince(since int64, maxItems int, maxBytes int64) (*Page, er
 	if since < 0 {
 		return nil, nil
 	}
-	f, err := os.Open(r.path)
+	f, err := openTranscript(r.path)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +383,7 @@ func (r *Reader) ReadHead(want int) ([]core.ChatItem, error) {
 		}
 		return h.items[:min(want, len(h.items))], nil
 	}
-	f, err := os.Open(r.path)
+	f, err := openTranscript(r.path)
 	if err != nil {
 		return nil, err
 	}
@@ -438,8 +447,8 @@ func (r *Reader) Brief() (core.AgentSettings, error) {
 	if err != nil || settings.Model != "" {
 		return settings, err
 	}
-	if st, err := os.Stat(r.path); err != nil || st.Size() <= briefTail {
-		return settings, err
+	if st, err := os.Stat(r.path); err == nil && st.Size() <= briefTail {
+		return settings, nil
 	}
 	return r.settings(settingsTail)
 }
@@ -461,6 +470,9 @@ func (r *Reader) settings(tail int64) (core.AgentSettings, error) {
 func (r *Reader) PendingQueue() ([]core.QueuedMessage, error) {
 	if r.oc != nil {
 		return nil, nil
+	}
+	if _, ok := packedPath(r.path); ok {
+		return nil, nil // nothing was written to it for days
 	}
 	tailBuf, err := readTail(r.path, queueTail)
 	if err != nil {
@@ -544,6 +556,13 @@ func lineStart(f *os.File, at, end int64) (int64, error) {
 }
 
 func readTail(path string, maxBytes int64) ([]byte, error) {
+	if packed, ok := packedPath(path); ok {
+		buf, whole, err := packedTail(packed, maxBytes)
+		if nl := bytes.IndexByte(buf, '\n'); !whole {
+			buf = buf[nl+1:]
+		}
+		return buf, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -569,6 +588,13 @@ func readTail(path string, maxBytes int64) ([]byte, error) {
 }
 
 func readHeadBytes(path string, maxBytes int64) ([]byte, error) {
+	if packed, ok := packedPath(path); ok {
+		buf, _, err := packedHead(packed, maxBytes)
+		if nl := bytes.LastIndexByte(buf, '\n'); nl >= 0 {
+			buf = buf[:nl]
+		}
+		return buf, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -637,14 +663,20 @@ type parseAccum struct {
 	local   map[string]*core.ChatItem
 	emitted map[string]bool
 	tools   map[string]*core.ChatItem
+	said    *core.ChatItem // the last reply, of this or an earlier read
+	state   *ParseState
 }
 
 func newParseAccum(state *ParseState) *parseAccum {
 	var tools map[string]*core.ChatItem
 	if state != nil {
 		tools = state.Tools
+	} else {
+		state = &ParseState{}
 	}
 	return &parseAccum{
+		said:    state.said,
+		state:   state,
 		usage:   usageState(state),
 		local:   map[string]*core.ChatItem{},
 		emitted: map[string]bool{},
@@ -659,6 +691,7 @@ func (a *parseAccum) push(items ...core.ChatItem) {
 		if cp.Kind == core.ItemAssistant {
 			a.emitted[cp.ID] = true
 			a.usage.reply = &cp
+			a.said = &cp
 		}
 	}
 }
@@ -693,6 +726,7 @@ func (a *parseAccum) findTool(callID string) *core.ChatItem {
 
 func (a *parseAccum) finish() []core.ChatItem {
 	a.usage.publish(a)
+	a.state.said = a.said
 	if a.tools != nil {
 		for k, v := range a.local {
 			a.tools[k] = v

@@ -275,3 +275,34 @@ func TestComposerHolds(t *testing.T) {
 		}
 	}
 }
+
+// pi 1.12.0 draws its input box without a mark, and its dialogs in the same place.
+func TestPiComposer(t *testing.T) {
+	rule := strings.Repeat("─", 60)
+	screen := func(footer string, lines ...string) string {
+		return strings.Join(append(append([]string{" pong", "", rule}, lines...), rule, footer), "\n")
+	}
+	const footer = "~/proj (main)\n↑4 ↓4 0.0%/200k (auto)          fake"
+	for _, tc := range []struct {
+		name, screen, holds string
+		ready               bool
+	}{
+		{"empty", screen(footer, ""), "", true},
+		{"text", screen(footer, "please look at the relay"), "please look at the relay", true},
+		{"command list", screen("→ model  Select model\n  scoped-models  Cycle\n"+footer, "/mod"), "/mod", true},
+		{"long text", strings.Replace(screen(footer, "one", "two"), rule, "─── ↑ 3 more "+strings.Repeat("─", 40), 1), "", true},
+		{"model dialog", screen(footer, "Only showing models", "", ">", "→ ✓ fake [fk]", "  Enter to select · Escape/Ctrl+C to cancel"), "", false},
+		{"text dialog", screen(footer, "Enter API key", ">", "enter submit  escape cancel"), "", false},
+		{"trust", screen("", " Trust project folder?", " → Trust", "   Do not trust", " ↑↓ navigate  enter select  escape/ctrl+c cancel"), "", false},
+		{"no footer", screen("Loading", ""), "", false},
+	} {
+		if got := ComposerReady(core.AgentPi, tc.screen); got != tc.ready {
+			t.Errorf("%s: ready %v", tc.name, got)
+		}
+		if tc.holds != "" {
+			if holds, known := ComposerHolds(tc.screen, tc.holds); !holds || !known {
+				t.Errorf("%s: holds %v, known %v", tc.name, holds, known)
+			}
+		}
+	}
+}

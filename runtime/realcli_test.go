@@ -21,7 +21,7 @@ import (
 	"alma-herdr/transcript"
 )
 
-// models answers Claude and Codex in place of their services, with "pong" and
+// models answers the CLIs in place of their services, with "pong" and
 // the number of the answer, and keeps what they asked.
 type models struct {
 	*httptest.Server
@@ -63,16 +63,37 @@ func newModels(t *testing.T) *models {
 			"content": []any{o{"type": "output_text", "text": text}}}})
 		event(w, o{"type": "response.completed", "response": o{"id": "resp_" + text, "usage": o{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
 	})
+	mux.HandleFunc("POST /v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		text := answer(r)
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk := func(delta o, finish any) {
+			raw, _ := json.Marshal(o{"id": "chat_" + text, "object": "chat.completion.chunk", "created": 1, "model": "fake",
+				"choices": []any{o{"index": 0, "delta": delta, "finish_reason": finish}}, "usage": o{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
+		}
+		chunk(o{"role": "assistant", "content": text}, nil)
+		chunk(o{}, "stop")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	})
 	m.Server = httptest.NewServer(mux)
 	t.Cleanup(m.Close)
 	return m
 }
 
-func (m *models) got(text string) bool {
+func (m *models) got(text string) bool { return m.gotSince(0, text) }
+
+func (m *models) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.asked)
+}
+
+// gotSince is got for what was asked after the first from times.
+func (m *models) gotSince(from int, text string) bool {
 	quoted, _ := json.Marshal(text)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, asked := range m.asked {
+	for _, asked := range m.asked[from:] {
 		if strings.Contains(asked, strings.Trim(string(quoted), `"`)) {
 			return true
 		}
@@ -177,7 +198,7 @@ func TestConversationWithInstalledCLI(t *testing.T) {
 					now, _ := b.Session(sess.ID)
 					if p := now.PendingPrompt; p != nil && fmt.Sprint(p.Options) != asked {
 						asked = fmt.Sprint(p.Options)
-						yes := slices.IndexFunc(p.Options, func(o core.PromptOption) bool { return strings.HasPrefix(o.Label, "Yes") })
+						yes := slices.IndexFunc(p.Options, func(o core.PromptOption) bool { return strings.HasPrefix(o.Label, "Yes") || strings.HasPrefix(o.Label, "Trust") })
 						if err := b.AnswerPrompt(ctx, sess.ID, core.PromptAnswer{OptionIndex: yes}); err != nil {
 							t.Fatalf("answer %+v: %v", p.Options, err)
 						}

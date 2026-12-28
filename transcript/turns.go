@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -74,7 +73,7 @@ func (t *Turns) Read(r *Reader) ([]core.ChatTurn, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	f, err := os.Open(r.path)
+	f, err := openTranscript(r.path)
 	if err != nil {
 		return nil, err
 	}

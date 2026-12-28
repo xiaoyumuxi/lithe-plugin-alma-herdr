@@ -193,3 +193,65 @@ func TestPiListsAgentsSkills(t *testing.T) {
 		t.Fatalf("a skill above the repository's top listed: %v", got)
 	}
 }
+
+// An Antigravity plugin's skills are typed under its name; the user's config
+// overrides what the plugin says of itself, and no path leads out of its folder
+// (yetone/alma#327).
+func TestAgyPluginSkills(t *testing.T) {
+	home := t.TempDir()
+	plugins := filepath.Join(home, ".gemini", "config", "plugins")
+	skill := func(name string, at ...string) {
+		write(t, filepath.Join(append(append([]string{plugins}, at...), name, "SKILL.md")...), "---\ndescription: "+name+"\n---\n")
+	}
+	write(t, filepath.Join(plugins, "hud", "plugin.json"), `{"name":"agy-hud"}`)
+	skill("config", "hud", "skills")
+	write(t, filepath.Join(plugins, "listed", ".claude-plugin", "plugin.json"), `{"skills":["./own/one","./more","../hud/skills","/etc"]}`)
+	skill("one", "listed", "own")
+	skill("two", "listed", "more")
+	skill("unlisted", "listed", "skills")
+	write(t, filepath.Join(plugins, "off", "plugin.json"), `{"disabled":true}`)
+	skill("no", "off", "skills")
+	write(t, filepath.Join(plugins, "woken", "plugin.json"), `{"disabled":true}`)
+	skill("yes", "woken", "skills")
+	skill("no", "silenced", "skills")
+	write(t, filepath.Join(home, ".gemini", "config", "config.json"), `{"plugins":{"woken":{"enabled":true},"silenced":{"enabled":false}}}`)
+
+	got := namesOf(listAgentCommands("agy", commandRoots{home: home}))
+	slices.Sort(got)
+	if want := []string{"agy-hud:config", "listed:one", "listed:two", "woken:yes"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// OpenCode has commands after "/", and its skills and subagents after "@".
+func TestOpenCodeLists(t *testing.T) {
+	base := t.TempDir()
+	home, repo := filepath.Join(base, "home"), filepath.Join(base, "repo")
+	write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
+	write(t, filepath.Join(repo, ".opencode", "command", "greet.md"), "---\ndescription: Say hello\n---\nHello $1")
+	write(t, filepath.Join(repo, ".opencode", "commands", "sub", "deep.md"), "---\ndescription: Deep\n---\n")
+	write(t, filepath.Join(home, ".config", "opencode", "command", "greet.md"), "---\ndescription: The user's\n---\n")
+	write(t, filepath.Join(home, ".config", "opencode", "opencode.json"),
+		`{"command":{"cfg":{"description":"From config"}},"agent":{"helper2":{"description":"Two","mode":"subagent"},"explore":{"disable":true}}}`)
+	write(t, filepath.Join(repo, ".opencode", "agent", "helper.md"), "---\ndescription: Helps\nmode: subagent\n---\n")
+	write(t, filepath.Join(repo, ".opencode", "agent", "boss.md"), "---\ndescription: Leads\nmode: primary\n---\n")
+	write(t, filepath.Join(repo, ".opencode", "skill", "own", "SKILL.md"), "---\nname: own\ndescription: Own\n---\n")
+	write(t, filepath.Join(repo, ".agents", "skills", "shared", "SKILL.md"), "---\ndescription: Shared\n---\n")
+	write(t, filepath.Join(home, ".claude", "skills", "synced", "web", "SKILL.md"), "---\nname: web-search\ndescription: Search\n---\n")
+
+	roots := commandRoots{home: home, cwd: filepath.Join(repo, "pkg")}
+	for _, c := range []struct{ got, want []string }{
+		{commandNames(listAgentCommands("opencode", roots)), []string{"command greet: Say hello", "command sub/deep: Deep", "command cfg: From config"}},
+		{namesOf(openCodeSkills(roots)), []string{"own", "shared", "web-search"}},
+		{namesOf(openCodeAgents(roots)), []string{"helper", "helper2", "general"}},
+	} {
+		if !slices.Equal(c.got, c.want) {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+	roots.xdgConfig = filepath.Join(base, "xdg")
+	write(t, filepath.Join(roots.xdgConfig, "opencode", "command", "moved.md"), "Moved")
+	if got := namesOf(listAgentCommands("opencode", roots)); !slices.Equal(got, []string{"greet", "sub/deep", "moved"}) {
+		t.Errorf("with XDG_CONFIG_HOME: %q", got)
+	}
+}

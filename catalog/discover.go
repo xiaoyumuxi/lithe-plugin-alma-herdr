@@ -337,7 +337,7 @@ func claudePlugins(config, project string) []claudePlugin {
 
 // commandRoots is CommandRoots.
 type commandRoots struct {
-	home, cwd, claudeConfigDir, codexHome string
+	home, cwd, claudeConfigDir, codexHome, xdgConfig string
 }
 
 // listAgentCommands is listAgentCommands;
@@ -455,6 +455,11 @@ func listAgentCommands(agent string, roots commandRoots) []SlashCommand {
 		own(global, "global_workflows")
 		add(markdownCommands(filepath.Join(global, "workflows"), false, "", 0), "command", nil)
 		add(skillDirs(filepath.Join(roots.home, ".agents", "skills")), "skill", nil)
+		for _, pl := range agyPlugins(global) {
+			add(agyPluginSkills(pl), "skill", func(n string) string { return pl.name + ":" + n })
+		}
+	case "opencode":
+		return openCodeCommandList(roots)
 	}
 	seen := map[string]bool{}
 	out := found[:0]

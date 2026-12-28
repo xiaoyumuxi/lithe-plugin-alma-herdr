@@ -679,6 +679,10 @@ func (a *App) renderNoticeItem(p theme.Palette, ps *paneState, it core.ChatItem,
 		renderNoticeEvent(p, it, ev)
 		return
 	}
+	if summary := strings.TrimSpace(it.Summary); summary != "" {
+		a.renderSummaryNotice(p, ps, it, summary, width)
+		return
+	}
 	if len([]rune(text)) <= 80 && !strings.Contains(text, "\n") {
 		ui.Row().FillWidth().Items(ui.Center).Gap(9.75).PadY(1.625).Children(func() {
 			ui.Container().Grow(1).Height(1).Background(p.Border.WithAlpha(p.Border.Alpha * .6))
@@ -701,6 +705,33 @@ func (a *App) renderNoticeItem(p theme.Palette, ps *paneState, it core.ChatItem,
 			more = i18n.T("herdr.chat.outputMore", "Show all")
 		}
 		renderMore(p, ps, key, more, open)
+	})
+}
+
+// renderSummaryNotice draws the line where the context was compacted, which unfolds
+// what the CLI goes on from.
+func (a *App) renderSummaryNotice(p theme.Palette, ps *paneState, it core.ChatItem, summary string, width float32) {
+	key := "summary:" + it.ID
+	open := ps.unfolded(key, false)
+	ui.Column().FillWidth().Gap(4).Children(func() {
+		label := noticeText(strings.TrimSpace(it.Text))
+		b := ui.ButtonBase(label).FillWidth().Items(ui.Center).Gap(9.75).PadY(1.625)
+		b.Children(func() {
+			ui.Container().Grow(1).Height(1).Background(p.Border.WithAlpha(p.Border.Alpha * .6))
+			ui.Row().Items(ui.Center).Gap(4).Shrink(1).MinWidth(0).Children(func() {
+				ui.Text(label).FontSize(11.5).Color(p.MutedForeground.WithAlpha(.8)).StateFrom(b).Hover(ui.Look{}.Color(p.Foreground)).Ellipsis().Shrink(1).MinWidth(0)
+				renderChevron(p, open, p.MutedForeground)
+			})
+			ui.Container().Grow(1).Height(1).Background(p.Border.WithAlpha(p.Border.Alpha * .6))
+		})
+		if b.Clicked() {
+			ps.fold(key, open, b)
+		}
+		if open {
+			ui.Column().FillWidth().Radius(10).Border(1, p.Border.WithAlpha(.6)).Background(p.Muted.WithAlpha(.3)).PadSides(8, 11, 8, 11).Children(func() {
+				a.renderMarkdown(p, ps, it.ID, summary, width-24, "", true)
+			})
+		}
 	})
 }
 

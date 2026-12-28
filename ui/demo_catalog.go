@@ -40,13 +40,25 @@ func (demoCatalog) Launch(agent, _ string) catalog.AgentLaunch {
 }
 
 func (demoCatalog) Commands(agent, _ string) []catalog.SlashCommand {
-	return catalog.MergeSlashCommands(catalog.BuiltinSlashCommands(agent), []catalog.SlashCommand{
+	own := []catalog.SlashCommand{
 		{Name: "release", Description: "Cut a release and write its notes", Hint: "<version>", Source: "command"},
-		{Name: "review-pr", Description: "Review a pull request", Hint: "<number>", Source: "skill"},
-	})
+	}
+	if agent != "codex" && agent != "opencode" {
+		text, _ := catalog.SkillText(agent, "review-pr")
+		own = append(own, catalog.SlashCommand{Name: text[1:], Description: "Review a pull request", Hint: "<number>", Source: "skill"})
+	}
+	return catalog.MergeSlashCommands(catalog.BuiltinSlashCommands(agent), own)
 }
 
-func (demoCatalog) Mentions(agent, _ string) []catalog.SlashCommand {
+func (demoCatalog) Skills(string, string) []catalog.SlashCommand {
+	return []catalog.SlashCommand{
+		{Name: "review-pr", Description: "Review a pull request", Source: "skill"},
+		{Name: "skill-creator", Description: "Create or update a skill", Source: "skill"},
+		{Name: "release-notes", Description: "Write release notes from the merged pull requests", Source: "skill"},
+	}
+}
+
+func (demoCatalog) Subagents(agent, _ string) []catalog.SlashCommand {
 	switch agent {
 	case "claude":
 		return []catalog.SlashCommand{
@@ -54,10 +66,10 @@ func (demoCatalog) Mentions(agent, _ string) []catalog.SlashCommand {
 			{Name: "Plan", Description: "Software architect for implementation plans"},
 			{Name: "code-reviewer", Description: "Reviews a diff for correctness"},
 		}
-	case "codex":
+	case "opencode":
 		return []catalog.SlashCommand{
-			{Name: "skill-creator", Description: "Create or update a skill"},
-			{Name: "release-notes", Description: "Write release notes from the merged pull requests"},
+			{Name: "general", Description: "Researches complex questions and runs multi-step tasks"},
+			{Name: "explore", Description: "Searches a codebase and answers questions about it"},
 		}
 	}
 	return nil

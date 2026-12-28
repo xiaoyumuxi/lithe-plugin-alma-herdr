@@ -13,7 +13,12 @@ import (
 )
 
 // A conversation can be put off: it leaves the list for a section at its end and
-// is back by itself when its time has come. As in Alma's hds_later.go.
+// is back by itself when its time has come, or when it asks something. As in
+// Alma's hds_later.go and, for the asking, tabwatch.go (as of 72dbb8c8).
+
+// askSettle is how long a conversation must ask before it is back: a terminal
+// redrawn shows a question for a moment.
+const askSettle = 3 * time.Second
 
 type laterChoice struct {
 	id, label string
@@ -70,12 +75,16 @@ func (a *App) putOff(s core.Session, until time.Time) {
 	key, now := prefsKey(s), a.clock()
 	before := a.prefs.putOffUntil(key, now)
 	a.prefs.putOff(key, until)
+	a.prefs.putOffAsking(key, asks(s))
 	a.undone = undoneNotice{}
 	if !until.IsZero() {
 		a.undone = undoneNotice{
 			text: i18n.T("herdr.later.moved", "Moved to Later · {{when}}", "when", laterTime(until, now)),
-			undo: func() { a.prefs.putOff(key, before) },
-			at:   time.Now(),
+			undo: func() {
+				a.prefs.putOff(key, before)
+				a.prefs.putOffAsking(key, asks(s))
+			},
+			at: time.Now(),
 		}
 	}
 	a.wake()
@@ -169,6 +178,72 @@ func (p *prefs) putOffUntil(key string, now time.Time) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// asks is what s waits for the user to answer, "" for nothing.
+func asks(s core.Session) string {
+	switch {
+	case s.PendingPrompt != nil:
+		return promptSignature(s.PendingPrompt)
+	case s.Status == core.StatusBlocked && s.BlockedKind != core.BlockedUsageLimit:
+		return "?"
+	}
+	return ""
+}
+
+// putOffAsking keeps what a conversation asked when it was put off. That is what
+// the user chose to answer later; its next question brings it back.
+func (p *prefs) putOffAsking(key, question string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, off := p.data.Later[key]; !off || question == "" {
+		delete(p.data.LaterAsked, key)
+	} else {
+		p.data.LaterAsked[key] = question
+	}
+	p.changed("later " + key)
+}
+
+// askingSince is a question of a conversation that is put off.
+type askingSince struct {
+	question string
+	at       time.Time
+}
+
+// putOffStill reports whether s is out of the list, and brings it back when it has
+// been asking something new. check is when to look again, zero for no need.
+func (p *prefs) putOffStill(s core.Session, now time.Time) (off bool, check time.Duration) {
+	key := prefsKey(s)
+	if p.putOffUntil(key, now).IsZero() {
+		return false, 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	question := asks(s)
+	if question == "" || question == p.data.LaterAsked[key] {
+		delete(p.asking, key)
+		if question == "" && p.data.LaterAsked[key] != "" {
+			delete(p.data.LaterAsked, key) // answered: asked again, it is a new one
+			p.changed("later " + key)
+		}
+		return true, 0
+	}
+	since, ok := p.asking[key]
+	if !ok || since.question != question {
+		since = askingSince{question, now}
+		if p.asking == nil {
+			p.asking = map[string]askingSince{}
+		}
+		p.asking[key] = since
+	}
+	if left := askSettle - now.Sub(since.at); left > 0 {
+		return true, left
+	}
+	delete(p.asking, key)
+	delete(p.data.Later, key)
+	delete(p.data.LaterAsked, key)
+	p.changed("later " + key)
+	return false, 0
 }
 
 func (p *prefs) putOff(key string, until time.Time) {

@@ -8,10 +8,10 @@ import (
 
 var (
 	// "[Pasted text #1 +12 lines]", "[Image #1]", "[Pasted Content 1288 chars]",
-	// "[paste #1 +123 lines]": what the CLIs fold a long paste into, without the
-	// blanks.
-	rePasted       = regexp.MustCompile(`\[(?:Image|Pastedtext|paste)#\d+|\[PastedContent\d+chars\]`)
-	reSlashCommand = regexp.MustCompile(`^/[\w:-]+(\s|$)`)
+	// "[paste #1 +123 lines]", "[Pasted ~4 lines]": what the CLIs fold a long paste
+	// into, without the blanks.
+	rePasted       = regexp.MustCompile(`\[(?:Image|Pastedtext|paste)#\d+|\[PastedContent\d+chars\]|\[Pasted~\d+lines\]`)
+	reSlashCommand = regexp.MustCompile(`^/[\p{L}\p{N}_:-]+(\s|$)`)
 )
 
 // composerText returns what waits in the agent's input box, bare. It is false
@@ -40,7 +40,7 @@ func composerText(screen string) (string, bool) {
 			bottom = i
 		}
 		if from < 0 {
-			return "", false
+			return piComposer(lines)
 		}
 	}
 	text := strings.Join(lines[from:to], "")

@@ -605,6 +605,12 @@ func piCustomItems(uuid string, when time.Time, customType, rawText string, imag
 			return notices
 		}
 	}
+	// omp's message that asks for a skill; the text is the whole skill then.
+	if customType == "skill-prompt" {
+		if it, ok := singleUserItem(uuid, when, strField(details, "prompt"), images); ok {
+			return []core.ChatItem{it}
+		}
+	}
 	cleaned := trimSpace(rawText)
 	if m := reSystemNoticeWrap.FindStringSubmatch(cleaned); m != nil {
 		cleaned = trimSpace(m[1])

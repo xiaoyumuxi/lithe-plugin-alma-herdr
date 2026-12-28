@@ -2,8 +2,10 @@ package ui
 
 import (
 	"path"
-	"regexp"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -11,6 +13,7 @@ import (
 	"alma-herdr/catalog"
 	"alma-herdr/core"
 	"alma-herdr/i18n"
+	"alma-herdr/prompt"
 	"alma-herdr/theme"
 )
 
@@ -18,16 +21,19 @@ import (
 type agentCatalog interface {
 	Launch(agent, cwd string) catalog.AgentLaunch
 	Commands(agent, cwd string) []catalog.SlashCommand
-	Mentions(agent, cwd string) []catalog.SlashCommand
+	Skills(agent, cwd string) []catalog.SlashCommand
+	Subagents(agent, cwd string) []catalog.SlashCommand
 }
 
 var _ agentCatalog = (*catalog.Catalog)(nil)
 
-// completion is the panel over the composer: the commands of "/", what "$" and
-// "@" name, and the files of the folder.
+// completion is the panel over the composer: the commands of "/", the skills of
+// "$", and the files, subagents and skills "@" names. catalog/triggers.go has
+// what each CLI makes of them.
 type completion struct {
 	title string
-	at    int // the byte of the draft that a pick replaces from
+	at    int // the draft from here to end is what a pick replaces
+	end   int
 	items []completionItem
 }
 
@@ -37,66 +43,135 @@ type completionItem struct {
 	hint   string
 	detail string
 	insert string
+	leads  bool // the CLI takes it only at the start of a message
 }
 
 // completionState is where the user is in the panel of one conversation.
 type completionState struct {
-	text   string // the draft the panel is for
+	text   string // the draft the panel is for, up to the caret
 	at     int
 	hover  int
 	reveal bool   // the row at has to come into view
 	closed string // the draft it was closed at
 }
 
-var fileQuery = regexp.MustCompile(`(^|\s)@([^\s@]*)$`)
+// add puts an item in the list, unless one that inserts the same is there.
+func (c *completion) add(section string, items ...completionItem) {
+	for _, item := range items {
+		if slices.ContainsFunc(c.items, func(have completionItem) bool { return have.insert == item.insert }) {
+			continue
+		}
+		c.items = append(c.items, item)
+		if c.title == "" {
+			c.title = section
+		} else if !slices.Contains(strings.Split(c.title, " · "), section) {
+			c.title += " · " + section
+		}
+	}
+}
 
-// completion is the panel for the draft, if it has one.
+// caretAt is the byte of the draft the caret is at: its end, unless the field
+// shows this very draft and says otherwise.
+func (ps *paneState) caretAt() int {
+	if ps.editor == nil || ps.editor.String() != ps.draft {
+		return len(ps.draft)
+	}
+	at := 0
+	for range ps.editor.Caret() {
+		_, n := utf8.DecodeRuneInString(ps.draft[at:])
+		at += n
+	}
+	return at
+}
+
+// completion is the panel for the word before the caret, if it has one.
 func (a *App) completion(sess core.Session, ps *paneState) (completion, bool) {
-	text := ps.draft
+	end := ps.caretAt()
+	text, tail := ps.draft[:end], ps.draft[end:]
 	if text != ps.comp.text {
 		ps.comp = completionState{text: text, hover: -1, reveal: true, closed: ps.comp.closed}
 	}
-	if text == "" || sess.External || sess.Archived || ps.comp.closed == text {
+	if text == "" || sess.External || sess.Archived || ps.comp.closed == ps.draft {
 		return completion{}, false
 	}
-	agent, cwd := string(sess.Agent), sessionCwd(sess)
-	var c completion
-	if query, ok := catalog.SlashQuery(text); ok {
-		c.title = i18n.T("chat.commands", "Commands")
-		for _, cmd := range catalog.MatchSlashCommands(a.catalog.Commands(agent, cwd), query) {
-			c.items = append(c.items, commandItem(cmd, "/", iconTerminal, "/"+cmd.Name+" "))
-		}
-	} else {
-		sigil := catalog.MentionSigil(agent)
-		if query, at, ok := catalog.MentionQueryOf(sigil, text); ok {
-			c.at, c.title = at, i18n.T("herdr.composer.subagents", "Subagents")
-			icon := iconAtSign
-			if sigil == "$" {
-				c.title, icon = i18n.T("chat.skills.title", "Skills"), iconSparkles
-			}
-			for _, m := range catalog.MatchMentions(sigil, a.catalog.Mentions(agent, cwd), query) {
-				c.items = append(c.items, commandItem(m, sigil, icon, catalog.MentionText(sigil, m.Name)+" "))
-			}
-		}
-		if m := fileQuery.FindStringSubmatchIndex(text); m != nil {
-			c.at = m[4] - 1
-			if len(c.items) == 0 {
-				c.title = i18n.T("lithe.complete.files", "Files")
-			}
-			for _, f := range matchFiles(a.files.files(cwd, a.wake), text[m[4]:m[5]]) {
-				item := completionItem{icon: iconFileText, label: path.Base(f.path), insert: "@" + f.path + " "}
-				if f.isDir {
-					item.icon, item.insert = iconFolder, "@"+f.path+"/ "
-				}
-				if dir := path.Dir(f.path); dir != "." {
-					item.detail = dir
-				}
-				c.items = append(c.items, item)
-			}
-		}
+	if next, _ := utf8.DecodeRuneInString(tail); tail != "" && !unicode.IsSpace(next) && next < 0x2E80 {
+		return completion{}, false // inside a word
+	}
+	c := a.completionFor(string(sess.Agent), sessionCwd(sess), text)
+	c.end = end
+	if tail != "" && slices.ContainsFunc(c.items, func(item completionItem) bool { return item.insert == text[c.at:] }) {
+		return completion{}, false // the caret is back at one that was picked
 	}
 	ps.comp.at = min(max(ps.comp.at, 0), max(len(c.items)-1, 0))
 	return c, len(c.items) > 0
+}
+
+// completionFor is what agent offers for the end of text.
+func (a *App) completionFor(agent, cwd, text string) completion {
+	var c completion
+	commands := i18n.T("chat.commands", "Commands")
+	skills := i18n.T("chat.skills.title", "Skills")
+	skillItems := func(sigil string, list []catalog.SlashCommand) (out []completionItem) {
+		for _, cmd := range list {
+			insert, leads := catalog.SkillText(agent, cmd.Name)
+			item := commandItem(cmd, sigil, iconSparkles, insert)
+			item.leads = leads
+			out = append(out, item)
+		}
+		return out
+	}
+	if query, ok := catalog.SlashQuery(text); ok {
+		for _, cmd := range catalog.MatchSlashCommands(a.catalog.Commands(agent, cwd), query) {
+			c.add(commands, commandItem(cmd, "/", iconTerminal, "/"+cmd.Name))
+		}
+		return c
+	}
+	if query, at, ok := catalog.InlineSlashQuery(text); ok && catalog.ListsSkillsInline(agent) {
+		c.at = at
+		c.add(skills, skillItems("/", catalog.MatchNames(a.catalog.Skills(agent, cwd), query))...)
+		return c
+	}
+	if query, at, ok := catalog.MentionQueryOf("$", text); ok {
+		c.at = at
+		match := catalog.MatchNames
+		if agent == "codex" { // as its own list does
+			match = catalog.MatchSlashCommands
+		}
+		c.add(skills, skillItems("$", match(a.catalog.Skills(agent, cwd), query))...)
+		return c
+	}
+	query, at, ok := catalog.MentionQueryOf("@", text)
+	if !ok {
+		return c
+	}
+	c.at = at
+	for _, m := range catalog.MatchSubagents(agent, a.catalog.Subagents(agent, cwd), query) {
+		c.add(i18n.T("herdr.composer.subagents", "Subagents"), commandItem(m, "@", iconAtSign, catalog.SubagentText(agent, m.Name)))
+	}
+	// A skill that starts with what is typed goes before the files.
+	var named, others []catalog.SlashCommand
+	if catalog.NamesSkillsWithAt(agent) {
+		for _, m := range catalog.MatchNames(a.catalog.Skills(agent, cwd), query) {
+			if query != "" && strings.HasPrefix(strings.ToLower(m.Name), strings.ToLower(query)) {
+				named = append(named, m)
+			} else {
+				others = append(others, m)
+			}
+		}
+	}
+	c.add(skills, skillItems("@", named)...)
+	for _, f := range matchFiles(a.files.files(cwd, a.wake), query) {
+		item := completionItem{icon: iconFileText, label: path.Base(f.path), insert: catalog.FileText(agent, f.path)}
+		if f.isDir {
+			item.icon, item.insert = iconFolder, catalog.FileText(agent, f.path+"/")
+		}
+		if dir := path.Dir(f.path); dir != "." {
+			item.detail = dir
+		}
+		c.add(i18n.T("lithe.complete.files", "Files"), item)
+	}
+	c.add(skills, skillItems("@", others)...)
+	return c
 }
 
 func commandItem(cmd catalog.SlashCommand, sigil string, icon gfx.Icon, insert string) completionItem {
@@ -113,9 +188,25 @@ func sessionCwd(sess core.Session) string {
 	return sess.Settings.Cwd
 }
 
-// complete puts item i into the draft.
+// complete puts item i into the draft, and the caret behind it. What a CLI takes
+// only at the start of a message goes there, with the rest after it.
 func (ps *paneState) complete(c completion, i int) {
-	ps.draft = ps.draft[:c.at] + c.items[i].insert
+	item := c.items[i]
+	head, tail := ps.draft[:c.at], strings.TrimPrefix(ps.draft[c.end:], " ")
+	switch last, _ := utf8.DecodeLastRuneInString(head); {
+	case item.leads && strings.TrimSpace(head) == "":
+		head = item.insert + " "
+	case item.leads && !prompt.IsSlashCommand(strings.TrimSpace(head)):
+		head = item.insert + " " + strings.TrimLeftFunc(head, unicode.IsSpace)
+	case head != "" && !unicode.IsSpace(last):
+		head += " " + item.insert + " " // no CLI sees a name right behind Chinese text
+	default:
+		head += item.insert + " "
+	}
+	ps.draft = head + tail
+	if ps.editor != nil {
+		setText(ps.editor, ps.draft, utf8.RuneCountInString(head))
+	}
 }
 
 // handleCompletionKey moves through the panel, takes from it or closes it.
