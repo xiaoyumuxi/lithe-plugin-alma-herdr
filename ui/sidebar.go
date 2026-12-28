@@ -124,7 +124,11 @@ func (a *App) listing(now time.Time) listing {
 			l.snoozed = append(l.snoozed, s)
 			continue
 		}
-		if !a.prefs.putOffUntil(prefsKey(s), now).IsZero() {
+		off, check := a.prefs.putOffStill(s, now)
+		if check > 0 {
+			ui.Canvas().RequestFrameIn(check + 25*time.Millisecond)
+		}
+		if off {
 			l.later = append(l.later, s)
 			continue
 		}

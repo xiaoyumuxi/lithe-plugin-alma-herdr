@@ -4,7 +4,6 @@ package catalog
 // pane's composer.
 
 import (
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -26,53 +25,183 @@ func builtin(name, desc string, hint ...string) SlashCommand {
 	return c
 }
 
-var claudeCommands = []SlashCommand{
-	builtin("compact", "Clear the conversation but keep a summary in context", "<instructions>"),
-	builtin("clear", "Clear the conversation and free up context"),
-	builtin("context", "Show how the context is used"),
-	builtin("cost", "Show the cost and duration of this session"),
-	builtin("init", "Write a CLAUDE.md with notes on the codebase"),
-	builtin("review", "Review a pull request", "<pr>"),
-	builtin("security-review", "Review the changes on this branch for security issues"),
-	builtin("pr-comments", "Get the comments on a GitHub pull request", "<pr>"),
-	builtin("add-dir", "Add a working directory", "<path>"),
-	builtin("model", "Switch to another model", "<model>"),
+// bundled is a skill that comes with the CLI.
+func bundled(name, desc string, hint ...string) SlashCommand {
+	c := builtin(name, desc, hint...)
+	c.Source = "skill"
+	return c
 }
 
+// claudeCommands are Claude Code's own (2.1.358's "/" list), then the skills
+// that come with it.
+var claudeCommands = []SlashCommand{
+	builtin("add-dir", "Add a working directory", "<path>"),
+	builtin("auto-mode-setup", "Teach auto mode about your environment"),
+	builtin("autocompact", "Set how full the context gets before auto-summarizing"),
+	builtin("background", "Send this session to the background and free the terminal"),
+	builtin("branch", "Create a branch of the current conversation at this point"),
+	builtin("btw", "Ask a side question without interrupting Claude", "<question>"),
+	builtin("bug", "Report a bug or share your session"),
+	builtin("cd", "Move this session to a new working directory", "<path>"),
+	builtin("changelog", "View release notes"),
+	builtin("clear", "Start a new session with empty context"),
+	builtin("color", "Set the prompt bar color for this session"),
+	builtin("compact", "Free up context by summarizing the conversation so far", "<instructions>"),
+	builtin("config", "Open settings"),
+	builtin("context", "Show what fills the context"),
+	builtin("copy", "Copy the last response to clipboard (/copy 2 for the one before)"),
+	builtin("diff", "Toggle the diff panel showing uncommitted changes"),
+	builtin("effort", "Set the model's effort level", "<level>"),
+	builtin("exit", "Exit the CLI"),
+	builtin("export", "Export this session to a file or clipboard"),
+	builtin("fast", "Toggle fast mode"),
+	builtin("feedback", "Send feedback to Anthropic or report a bug"),
+	builtin("focus", "Toggle focus view: just your prompt, summary, and response"),
+	builtin("fork", "Copy this conversation into a new background session and keep working here"),
+	builtin("goal", "Set a goal Claude checks before stopping", "<goal>"),
+	builtin("help", "Show help and available commands"),
+	builtin("hooks", "View hook configurations for tool events"),
+	builtin("ide", "Manage IDE integrations and show status"),
+	builtin("keybindings", "Open your keyboard shortcuts file"),
+	builtin("list-agents", "List subagents, teammates, and other Claude sessions you can message"),
+	builtin("login", "Switch Anthropic accounts"),
+	builtin("logout", "Sign out from your Anthropic account"),
+	builtin("mcp", "Manage MCP servers"),
+	builtin("memory", "Edit CLAUDE.md files and memory settings"),
+	builtin("mobile", "Show QR code to download the Claude mobile app"),
+	builtin("model", "Switch to another model", "<model>"),
+	builtin("output-style", "List output styles or switch to one"),
+	builtin("permissions", "Manage allow and deny tool permission rules"),
+	builtin("plan", "Turn on plan mode or view the plan"),
+	builtin("plugin", "Manage Claude Code plugins"),
+	builtin("powerup", "Learn Claude Code features in short lessons"),
+	builtin("radio", "Listen to Claude FM lo-fi radio"),
+	builtin("recap", "Generate a one-line session recap now"),
+	builtin("reload-plugins", "Activate pending plugin changes in the current session"),
+	builtin("reload-skills", "Pick up skills added or changed on disk during this session"),
+	builtin("rename", "Rename the current conversation", "<name>"),
+	builtin("rewind", "Restore earlier code, conversation, or both"),
+	builtin("sandbox", "Configure the sandbox"),
+	builtin("scroll-speed", "Adjust mouse wheel scroll speed"),
+	builtin("skills", "List available skills"),
+	builtin("status", "Show version, account, model, MCP servers, and setup warnings"),
+	builtin("stickers", "Check Claude Code sticker availability"),
+	builtin("subtask", "Send a subagent off with your full context; its result comes back here"),
+	builtin("tasks", "View and manage this session's background work"),
+	builtin("terminal-setup", "Set up Shift+Enter for newlines"),
+	builtin("theme", "Change the theme"),
+	builtin("tui", "Set the terminal UI renderer (classic | fullscreen)"),
+	builtin("usage", "Show session cost, plan usage, and activity stats"),
+	builtin("workflows", "Browse running and completed workflows"),
+	builtin("init", "Initialize a new CLAUDE.md file with codebase documentation"),
+	builtin("statusline", "Set up the status line"),
+	builtin("doctor", "Health-check your setup and fix issues"),
+	builtin("resume", "Resume a previous conversation"),
+	bundled("batch", "Plan a large change; background agents each open a PR"),
+	bundled("claude-api", "Build and debug apps that use the Claude API"),
+	bundled("code-review", "Review the current diff or a PR for bugs", "<pr>"),
+	bundled("dataviz", "Chart and dashboard design guidance"),
+	bundled("debug", "Turn on debug logging and investigate problems"),
+	bundled("deep-research", "Fan out web searches, check the sources and write a cited report"),
+	bundled("fewer-permission-prompts", "Pre-approve safe read-only commands based on your usage"),
+	bundled("insights", "Generate a report analyzing your Claude Code sessions"),
+	bundled("loop", "Repeat a prompt or command on an interval (e.g. /loop 5m /foo)", "<interval> <prompt>"),
+	bundled("plugin-authoring", "Write a mod: a live pane, view or behaviour change in Claude Code"),
+	bundled("run", "Launch this project's app to see your change working"),
+	bundled("run-skill-generator", "Create a skill that knows how to run this project's app"),
+	bundled("security-review", "Complete a security review of the pending changes on the current branch"),
+	bundled("simplify", "Clean up the changed code without changing behavior"),
+	bundled("team-onboarding", "Help teammates ramp on Claude Code with a guide from your usage"),
+	bundled("update-config", "Change settings: hooks, permissions, environment variables"),
+	bundled("verify", "Try your change and report if it works"),
+	bundled("workflow-authoring", "Load the reference for writing Workflow tool scripts"),
+}
+
+// codexCommands are Codex's own (0.180.0's "/" list).
 var codexCommands = []SlashCommand{
-	builtin("model", "Choose what model and reasoning effort to use"),
+	builtin("model", "Choose model and reasoning effort"),
+	builtin("presets", "Run or save reusable prompts and slash commands"),
+	builtin("ide", "Include current selection, open files, and other context from your IDE"),
 	builtin("permissions", "Choose what Codex is allowed to do"),
-	builtin("review", "Review any changes and find issues"),
+	builtin("keymap", "Remap TUI shortcuts"),
+	builtin("vim", "Toggle Vim mode for the composer"),
+	builtin("experimental", "Toggle experimental features"),
+	builtin("approve", "Approve one retry of a recent auto-review denial"),
+	builtin("memories", "Configure memory use and generation"),
+	builtin("skills", "Use skills to improve how Codex performs specific tasks"),
+	builtin("import", "Import setup, this project, and recent chats from Claude Code"),
+	builtin("hooks", "View and manage lifecycle hooks"),
+	builtin("review", "Review my current changes and find issues", "<instructions>"),
+	builtin("rename", "Rename the current thread", "<name>"),
 	builtin("new", "Start a new chat during a conversation"),
+	builtin("archive", "Archive this session"),
+	builtin("delete", "Permanently delete this session"),
 	builtin("resume", "Resume a saved chat"),
 	builtin("fork", "Fork the current chat"),
+	builtin("worktree", "Start or continue a conversation in a new worktree"),
+	builtin("app", "Continue this session in the Desktop app"),
 	builtin("init", "Create an AGENTS.md file with instructions for Codex"),
-	builtin("compact", "Summarize the conversation to prevent hitting the context limit"),
+	builtin("compact", "Summarize conversation to prevent hitting the context limit"),
+	builtin("config", "Configure Codex preferences"),
+	builtin("recap", "Summarize the current conversation now"),
+	builtin("plan", "Switch to Plan mode", "<prompt>"),
+	builtin("voice", "Start or stop voice; use /voice settings to choose a voice"),
+	builtin("goal", "Use persistent mode for long-running tasks", "<goal>"),
+	builtin("persistent", "Enable persistent mode"),
+	builtin("agents", "Open the agent command center"),
+	builtin("side", "Start a side conversation", "<question>"),
+	builtin("copy", "Copy the last response or part of it"),
+	builtin("export", "Export the conversation as markdown"),
+	builtin("raw", "Toggle raw scrollback mode for copy-friendly terminal selection"),
+	builtin("tui", "Choose the TUI mode for the next launch"),
 	builtin("diff", "Show git diff (including untracked files)"),
 	builtin("mention", "Mention a file"),
 	builtin("status", "Show current session configuration and token usage"),
-	builtin("mcp", "List configured MCP tools"),
-	builtin("quit", "Exit Codex"),
+	builtin("daemon", "Manage the local background server"),
+	builtin("rc", "Manage remote control for the local background server"),
+	builtin("warnings", "View retained warnings and diagnostic details"),
+	builtin("cd", "Change the current working directory", "<path>"),
+	builtin("pwd", "Show the current working directory"),
+	builtin("title", "Configure which items appear in the terminal title"),
+	builtin("statusline", "Configure which items appear in the status line"),
+	builtin("theme", "Choose a syntax highlighting theme"),
+	builtin("pets", "Choose or hide the terminal pet"),
+	builtin("mcp", "List MCP tools, or log in to a server"),
+	builtin("plugins", "Browse plugins"),
+	builtin("logout", "Log out of Codex"),
+	builtin("exit", "Exit Codex"),
+	builtin("feedback", "Send logs to maintainers or save a ZIP"),
+	builtin("ps", "List background terminals"),
 }
 
+// piCommands are pi's own (1.12.0's "/" list).
 var piCommands = []SlashCommand{
-	builtin("model", "Select model", "<provider/model>"),
+	builtin("settings", "Open settings menu"),
+	builtin("model", "Select model (opens selector UI)", "<provider/model>"),
+	builtin("tree", "Navigate session tree (switch branches)"),
 	builtin("thinking", "Set thinking level", "<level>"),
-	builtin("new", "Start a new session"),
-	builtin("resume", "Resume a different session"),
-	builtin("compact", "Manually compact the session context"),
-	builtin("tree", "Navigate the session tree"),
+	builtin("scoped-models", "Enable/disable models for Ctrl+P cycling"),
+	builtin("export", "Export session (HTML default, or specify path: .html/.jsonl)", "<path>"),
+	builtin("import", "Import a JSONL session, preserving its ID and working directory", "<path>"),
+	builtin("share", "Share session via a Radius artifact or a GitHub gist"),
+	builtin("bug", "Report a bug to the Pi developers", "<description>"),
+	builtin("copy", "Copy last agent message to clipboard"),
+	builtin("name", "Set session display name", "<name>"),
+	builtin("session", "Show session info and stats"),
+	builtin("changelog", "Show changelog entries"),
+	builtin("hotkeys", "Show all keyboard shortcuts"),
 	builtin("fork", "Create a new fork from a previous user message"),
 	builtin("clone", "Duplicate the current session at the current position"),
-	builtin("session", "Show session info and stats"),
-	builtin("name", "Set session display name"),
-	builtin("settings", "Open settings menu"),
-	builtin("scoped-models", "Enable or disable models for Ctrl+P cycling"),
-	builtin("export", "Export the session"),
-	builtin("copy", "Copy the last agent message to the clipboard"),
-	builtin("reload", "Reload keybindings, extensions, skills, prompts and themes"),
-	builtin("hotkeys", "Show all keyboard shortcuts"),
+	builtin("trust", "Save project trust decision for future sessions"),
+	builtin("login", "Configure provider authentication", "<provider>"),
+	builtin("logout", "Remove provider authentication"),
+	builtin("new", "Start a new session"),
+	builtin("compact", "Manually compact the session context", "<instructions>"),
+	builtin("resume", "Resume another session"),
+	builtin("reload", "Reload keybindings, extensions, skills, prompts, themes, and context files"),
 	builtin("quit", "Quit pi"),
+	builtin("llama", "Manage llama.cpp router models"),
+	builtin("mcp", "Manage MCP servers: sign in, reconnect, enable or disable, and change exposure"),
 }
 
 // ompCommands are oh-my-pi's own, all of them: one that opens a full-screen
@@ -172,7 +301,51 @@ var ompCommands = []SlashCommand{
 	builtin("quit", "Quit omp"),
 }
 
-// agyCommands are Antigravity CLI's own (agy 1.5.20's "/" list); its
+// openCodeCommands are OpenCode's own (2.6.7's "/" list).
+var openCodeCommands = []SlashCommand{
+	builtin("agents", "Switch agent"),
+	builtin("automation", "Create, list, update, pause, resume or delete an automation"),
+	builtin("btw", "One-shot answer from the session's context without adding to it", "<question>"),
+	builtin("cd", "Change working directory", "<path>"),
+	builtin("clear", "Clear session"),
+	builtin("compact", "Compact session"),
+	builtin("connect", "Connect an integration"),
+	builtin("copy", "Copy last assistant message"),
+	builtin("debug", "View debug info"),
+	builtin("diff", "Open diff viewer"),
+	builtin("editor", "Open editor"),
+	builtin("exit", "Exit the app"),
+	builtin("export", "Export session transcript"),
+	builtin("fork", "Fork session"),
+	builtin("goal", "Keep working until an objective is met", "<objective>"),
+	builtin("help", "Help"),
+	builtin("highlights", "Show release highlights"),
+	builtin("init", "Guided AGENTS.md setup"),
+	builtin("mcps", "MCP servers"),
+	builtin("models", "Switch model"),
+	builtin("new", "New session"),
+	builtin("open", "Open session or project"),
+	builtin("pair", "Pair device"),
+	builtin("plugins", "Plugins"),
+	builtin("reload", "Reload configuration"),
+	builtin("rename", "Rename session"),
+	builtin("review", "Review changes, uncommitted ones by default", "<commit|branch|pr>"),
+	builtin("sessions", "Switch session"),
+	builtin("settings", "Open settings"),
+	builtin("skills", "Skills"),
+	builtin("stats", "Usage statistics"),
+	builtin("status", "View status"),
+	builtin("terminal", "New terminal"),
+	builtin("themes", "Switch theme"),
+	builtin("timeline", "Jump to message"),
+	builtin("undo", "Undo previous message"),
+	builtin("update", "Update OpenCode"),
+	builtin("usage", "View usage"),
+	builtin("variants", "Switch model variant"),
+	builtin("worktrees", "Manage workspaces"),
+}
+
+// agyCommands are Antigravity CLI's own (agy 1.6.4's "/" list); its
 // skills follow them in agy's list but are each user's own.
 var agyCommands = []SlashCommand{
 	builtin("add-dir", "Add a directory to the workspace"),
@@ -186,6 +359,7 @@ var agyCommands = []SlashCommand{
 	builtin("context", "Visualize current context usage"),
 	builtin("copy", "Copy the last planner response to the clipboard, the n-th with '/copy n', or the /btw answer with '/copy btw'"),
 	builtin("credits", "Show remaining G1 credits and purchase link"),
+	builtin("detach", "Detach from the shared CLI server, leaving active sessions running"),
 	builtin("diff", "View uncommitted changes and per-turn diffs"),
 	builtin("effort", "Set the reasoning effort"),
 	builtin("exit", "Exit the CLI"),
@@ -209,8 +383,10 @@ var agyCommands = []SlashCommand{
 	builtin("skills", "List available skills"),
 	builtin("statusline", "Toggle the statusline"),
 	builtin("tasks", "View background tasks"),
+	builtin("theme", "Select or customize the CLI color scheme"),
 	builtin("thinking", "Toggle streaming the model's full thinking in the transcript"),
 	builtin("title", "Toggle custom terminal window title"),
+	builtin("upgrade", "Show your plan and open the page to upgrade it"),
 	builtin("usage", "View model quota usage"),
 	builtin("voice", "Dictate a prompt or talk with the agent by voice"),
 	builtin("goal", "Run until the specified goal is completely finished."),
@@ -222,6 +398,9 @@ var agyCommands = []SlashCommand{
 	builtin("teamwork", "Invoke a team of agents to autonomously tackle large projects."),
 	builtin("learn", "Reflect on recent successes or corrections to capture reusable skills or rules."),
 	builtin("boost", "Invoke the Boost multi-agent orchestrator for complex tasks."),
+	bundled("agy-customizations", "Comprehensive guide and reference for the Antigravity Customization System."),
+	bundled("antigravity-guide", "Guide and live docs workflow for Google Antigravity."),
+	bundled("run-workflow", "How to write and run a dynamic workflow script."),
 }
 
 // BuiltinSlashCommands is what the "/" list of agent has by itself.
@@ -237,6 +416,8 @@ func BuiltinSlashCommands(agent string) []SlashCommand {
 		return ompCommands
 	case "agy":
 		return agyCommands
+	case "opencode":
+		return openCodeCommands
 	}
 	return nil
 }
@@ -254,82 +435,6 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 		}
 	}
 	return append(out, own...)
-}
-
-var reSlashQuery = regexp.MustCompile(`^/([\w:.-]*)$`)
-
-var reMentionQuery = map[string]*regexp.Regexp{
-	"$": regexp.MustCompile(`(^|\s)\$([\w:.-]*)$`),
-	"@": regexp.MustCompile(`(^|\s)@([\w:.-]*)$`),
-}
-
-// MentionSigil is what the agent's composer lists mentions after (GET
-// /api/herdr/commands?kind=mentions): "$" for codex's skills (Discord:
-// xsw), "@" for Claude Code's subagents (X: @Michael25651150); "" for an
-// agent with none.
-func MentionSigil(agent string) string {
-	switch agent {
-	case "codex":
-		return "$"
-	case "claude":
-		return "@"
-	}
-	return ""
-}
-
-// MentionQueryOf is MentionQuery for sigil ("$" or "@"): an "@name" at the
-// end of text, after a space or at its start, as Claude Code's composer
-// lists its subagents on "@" (a mail address's "@" is not one).
-func MentionQueryOf(sigil, text string) (query string, at int, ok bool) {
-	re := reMentionQuery[sigil]
-	if re == nil {
-		return "", 0, false
-	}
-	m := re.FindStringSubmatchIndex(text)
-	if m == nil {
-		return "", 0, false
-	}
-	return text[m[4]:m[5]], m[4] - 1, true
-}
-
-// MatchMentions is the mention list narrowed to query. Claude Code's
-// subagents match by name only, "agent-" typed in front or not: "@" starts
-// many a word that is no agent, and a description matching it would take
-// the Return that sends.
-func MatchMentions(sigil string, list []SlashCommand, query string) []SlashCommand {
-	if sigil != "@" {
-		return MatchSlashCommands(list, query)
-	}
-	q := strings.ToLower(query)
-	if len(q) >= 6 && q[:6] == "agent-" {
-		q = q[6:]
-	}
-	var out []SlashCommand
-	for _, c := range MatchSlashCommands(list, q) {
-		if strings.Contains(strings.ToLower(c.Name), q) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// MentionText is what a picked mention puts in the message: "$skill" for
-// codex, "@agent-<name>" for Claude Code, the form it takes typed or
-// pasted (its parser reads @agent-<name> and @"<name> (agent)").
-func MentionText(sigil, name string) string {
-	if sigil == "@" {
-		return "@agent-" + name
-	}
-	return sigil + name
-}
-
-// SlashQuery is slashQuery; ok is false when text isn't just a command name.
-func SlashQuery(text string) (string, bool) {
-	m := reSlashQuery.FindStringSubmatch(text)
-	if m == nil {
-		return "", false
-	}
-	return m[1], true
 }
 
 // MatchSlashCommands is matchSlashCommands.

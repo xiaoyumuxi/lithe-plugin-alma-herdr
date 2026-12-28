@@ -40,6 +40,7 @@ type DiscoverOptions struct {
 type ParseState struct {
 	firstTurn *pageBoundary
 	turn      turnUsage
+	said      *core.ChatItem // the last reply before the lines
 	Path      string
 	Sidechain bool
 	// Tools maps tool_call_id -> pointer to the previously parsed ChatItem so a

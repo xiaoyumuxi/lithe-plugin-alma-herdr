@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -191,5 +192,29 @@ func TestConfirmAndSend_BareCursorNavigationAndCancel(t *testing.T) {
 	}
 	if len(plan.KeyGroups) != 1 || !slices.Equal(plan.KeyGroups[0], []string{"esc"}) {
 		t.Fatalf("cancel keys = %v, want [[esc]]", plan.KeyGroups)
+	}
+}
+
+// Codex 0.180 asks about a folder with numbers that only move the cursor.
+func TestCodexFolderQuestionIsConfirmed(t *testing.T) {
+	live := ParsePromptForAgent(core.AgentCodex, `
+  Folder access
+  /work/proj
+
+  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings.
+
+› 1. Trust and continue
+  2. Back to Agent Command Center
+
+  enter continue · esc back · ⌃c quit
+`)
+	if live == nil {
+		t.Fatal("not read as a question")
+	}
+	for i, want := range []string{"[[enter]]", "[[down enter]]"} {
+		plan, err := PlanAnswer(live, live, core.PromptAnswer{OptionIndex: i})
+		if err != nil || fmt.Sprint(plan.KeyGroups) != want {
+			t.Errorf("option %d: %+v, %v, want %s", i, plan, err, want)
+		}
 	}
 }

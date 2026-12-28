@@ -174,9 +174,14 @@ const echoSlack = 10 * time.Second
 // echoes before it: messages arrive in order, and one that never shows up in
 // the transcript (a slash command) is settled by the next that does.
 func (st *sessionState) dropEchoes(items []core.ChatItem) {
-	for _, it := range items {
+	for i, it := range items {
 		if it.Kind == core.ItemUser || it.Command == "input" {
-			echo := st.dropEcho(it.Text, it.Time)
+			text := it.Text
+			// pi's "/skill:name" and what follows it are two items of one message.
+			if id, ok := strings.CutSuffix(it.ID, ":skill"); ok && i+1 < len(items) && items[i+1].ID == id {
+				text += " " + items[i+1].Text
+			}
+			echo := st.dropEcho(text, it.Time)
 			if st.session.Agent == core.AgentCodex {
 				if echo != "" && echo == st.live.stream.echo && it.Command == "" {
 					st.live.stream.owned = true
@@ -204,6 +209,11 @@ func (st *sessionState) dropEcho(text string, at time.Time) string {
 			continue
 		}
 		if strings.Contains(text, squeeze(e.Text)) {
+			st.live.echoes = append([]core.ChatItem(nil), st.live.echoes[i+1:]...)
+			return e.ID
+		}
+		// OpenCode logs what a command stands for and not the command.
+		if st.session.Agent == core.AgentOpenCode && prompt.IsSlashCommand(e.Text) && at.After(e.Time.Add(-time.Second)) {
 			st.live.echoes = append([]core.ChatItem(nil), st.live.echoes[i+1:]...)
 			return e.ID
 		}
@@ -906,7 +916,10 @@ func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg o
 		if command && !strings.Contains(msg.text, "\n") && agent != core.AgentPi && agent != core.AgentOmp {
 			put, pause = driver.Type, 2*pause
 		}
-		if put(msg.text) != nil {
+		if agent == core.AgentOpenCode && reOpenCodeName.MatchString(msg.text) {
+			put = func(text string) error { return typeOpenCodeNames(driver, text, b.cfg.KeyGroupPause) }
+		}
+		if put(asTyped(msg.text)) != nil {
 			return false, false
 		}
 		// A CLI takes keys that arrive together with a paste as part of it.
@@ -932,6 +945,11 @@ func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg o
 			return false, true
 		}
 		if command {
+			// OpenCode's list takes the Enter for a command of the user's own, and
+			// leaves it in the box.
+			if agent == core.AgentOpenCode && !waitUntil(ctx, enterPauses*b.cfg.KeyGroupPause, func() bool { return !holds() }) {
+				return driver.SendKeys("enter") == nil, true
+			}
 			return true, true // it may have opened a list, which another Enter would answer
 		}
 		if !shown {

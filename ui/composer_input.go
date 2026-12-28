@@ -19,6 +19,7 @@ import (
 
 	"alma-herdr/core"
 	"alma-herdr/i18n"
+	"alma-herdr/prompt"
 )
 
 // interruptKeys stop the agent and send, as they are written on the keyboard.
@@ -255,7 +256,8 @@ func (ps *paneState) fail(msg string) {
 }
 
 // joinMessage puts the files before the text, as their paths: the CLIs read files
-// by path. Quotes keep a path with a space in it one.
+// by path. Quotes keep a path with a space in it one. A command stays in front,
+// where the CLIs look for it.
 func joinMessage(files []string, text string) string {
 	var parts []string
 	for _, path := range files {
@@ -264,7 +266,9 @@ func joinMessage(files []string, text string) string {
 		}
 		parts = append(parts, path)
 	}
-	if text = strings.TrimSpace(text); text != "" {
+	if text = strings.TrimSpace(text); prompt.IsSlashCommand(text) {
+		parts = append([]string{text}, parts...)
+	} else if text != "" {
 		parts = append(parts, text)
 	}
 	return strings.Join(parts, " ")

@@ -26,6 +26,8 @@ type prefs struct {
 	data  prefsData
 	dirty map[string]bool // what was changed since the last save
 	timer *time.Timer
+
+	asking map[string]askingSince // by conversation put off, what it asks now
 }
 
 type prefsData struct {
@@ -36,6 +38,8 @@ type prefsData struct {
 	Pinned    map[string]bool       `json:"pinned,omitempty"` // conversations kept at the top
 	Folds     map[string]bool       `json:"folds,omitempty"`  // sections of the list, folded or not
 	Later     map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
+
+	LaterAsked map[string]string `json:"laterAsked,omitempty"` // what they were asking when they were put off
 
 	ManualResume  bool   `json:"manualResume,omitempty"`  // do not go on by itself after a usage limit
 	TranslateMode string `json:"translateMode,omitempty"` // "", "translation" or "bilingual"
@@ -100,6 +104,9 @@ func (d *prefsData) fill() {
 	}
 	if d.Later == nil {
 		d.Later = map[string]int64{}
+	}
+	if d.LaterAsked == nil {
+		d.LaterAsked = map[string]string{}
 	}
 	if d.Open == nil {
 		d.Open = map[string]string{}
@@ -326,6 +333,9 @@ func (p *prefs) save() error {
 			d.Folds[key] = p.data.Folds[key]
 		case "later":
 			d.Later[key] = p.data.Later[key] // zero for one back in the list
+			if d.LaterAsked[key] = p.data.LaterAsked[key]; d.LaterAsked[key] == "" {
+				delete(d.LaterAsked, key)
+			}
 		case "manual-resume":
 			d.ManualResume = p.data.ManualResume
 		case "translate-mode":

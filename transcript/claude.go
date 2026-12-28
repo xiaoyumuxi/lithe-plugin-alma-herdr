@@ -193,6 +193,9 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 					}
 				}
 				text, images := claudeResultContent(b["content"])
+				if text == "" && len(images) == 0 && item.Tool.Name == "Bash" {
+					text = scriptedOutput(blocks, asMap(e["toolUseResult"]))
+				}
 				setToolResult(item.Tool, text, images, boolField(b, "is_error"), when)
 			case typ == "user" && btype == "text":
 				userTexts = append(userTexts, strField(b, "text"))
@@ -250,6 +253,29 @@ func parseClaudeQueued(uuid string, when time.Time, att map[string]any) (core.Ch
 		item.Queued = true
 	}
 	return item, true
+}
+
+// scriptedOutput is what a command printed whose tool_result is empty: Claude
+// Code leaves it so for a Bash call made from a script (Code Mode), and has the
+// output only in the line's toolUseResult. A line has one of those, so with
+// several results it is nobody's.
+func scriptedOutput(blocks []any, result map[string]any) string {
+	results := 0
+	for _, b := range blocks {
+		if strField(asMap(b), "type") == "tool_result" {
+			results++
+		}
+	}
+	if results != 1 || boolField(result, "isImage") {
+		return ""
+	}
+	var out []string
+	for _, key := range []string{"stdout", "stderr"} {
+		if s := strField(result, key); s != "" {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func claudeResultContent(raw any) (string, []core.ChatImage) {

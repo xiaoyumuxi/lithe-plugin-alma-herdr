@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -281,10 +282,14 @@ func PlanAnswer(seen, live *core.PendingPrompt, ans core.PromptAnswer) (*AnswerP
 	return &AnswerPlan{KeyGroups: [][]string{selectKeys}}, nil
 }
 
+var reEnterContinues = regexp.MustCompile(`(?i)\benter (to )?continue\b`)
+
 func planSelectOptionKeys(live *core.PendingPrompt, idx int) ([]string, error) {
 	opt := live.Options[idx]
 	// Bare dialogs, scrolled lists, or multi-digit numbers navigate by cursor + Enter.
-	if live.Bare || live.MoreAbove > 0 || live.MoreBelow > 0 || len(opt.Number) != 1 {
+	// So does Codex's question about a folder, where a number only moves the cursor.
+	confirms := live.Agent == core.AgentCodex && live.Hints != nil && reEnterContinues.MatchString(*live.Hints)
+	if confirms || live.Bare || live.MoreAbove > 0 || live.MoreBelow > 0 || len(opt.Number) != 1 {
 		row := live.RowOfOption(idx)
 		steps, ok := live.StepsTo(row)
 		if !ok {

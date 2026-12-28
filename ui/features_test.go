@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"alma-herdr/theme"
 
 	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/text"
 )
 
 // menu picks an item of the menu of a row.
@@ -182,12 +182,150 @@ func TestComposerSlashAndMentionCompletion(t *testing.T) {
 	}
 	ps.draft = "ask @expl"
 	pick("@Explore")
-	if !strings.HasPrefix(ps.draft, "ask @") || !strings.Contains(ps.draft, "Explore") {
+	if ps.draft != "ask @agent-Explore " {
 		t.Fatalf("draft = %q, want the subagent in it", ps.draft)
 	}
 	ps.draft = "check @chat_p"
 	pick("chat_panel.go")
 	if ps.draft != "check @ui/chat_panel.go " {
 		t.Fatalf("draft = %q, want the file by its path", ps.draft)
+	}
+}
+
+// What a pick puts into the message is what the CLI of the chat reads.
+func TestCompletionByAgent(t *testing.T) {
+	const dir = "/work"
+	a, _ := openTestSession(t, Options{Backend: NewDemoStore(), Mode: theme.ModeLight, Workspace: t.TempDir()})
+	a.files.folders = map[string]*folderFiles{dir: {at: time.Now().Add(time.Hour), list: withFolders([]string{"ui/chat.go", "my notes.md"})}}
+	for _, tc := range []struct{ agent, draft, label, want string }{
+		{"claude", "look @chat", "chat.go", "look @ui/chat.go "},
+		{"claude", "look @notes", "my notes.md", `look @"my notes.md" `},
+		{"claude", "看看@chat", "chat.go", "看看 @ui/chat.go "},
+		{"claude", "fix 12 $review", "$review-pr", "/review-pr fix 12 "},
+		{"claude", "/loop 5m $review", "$review-pr", "/loop 5m /review-pr "},
+		{"claude", "then /review", "/review-pr", "/review-pr then "},
+		{"claude", "@plan", "@Plan", "@agent-Plan "},
+		{"codex", "look @chat", "chat.go", "look ui/chat.go "},
+		{"codex", "look ＠notes", "my notes.md", `look "my notes.md" `},
+		{"codex", "用￥review", "$review-pr", "用 $review-pr "},
+		{"codex", "@review", "@review-pr", "$review-pr "},
+		{"agy", "look @notes", "my notes.md", "look @my notes.md "},
+		{"agy", "$review", "$review-pr", "/review-pr "},
+		{"pi", "fix 12 $review", "$review-pr", "/skill:review-pr fix 12 "},
+		{"pi", "/skill:rev", "/skill:review-pr", "/skill:review-pr "},
+		{"omp", "fix 12 $review", "$review-pr", "fix 12 /skill:review-pr "},
+		{"omp", "fix 12 /review", "/review-pr", "fix 12 /skill:review-pr "},
+		{"opencode", "ask @gen", "@general", "ask @general "},
+		{"opencode", "ask $review", "$review-pr", "ask @review-pr "},
+		{"opencode", "look @ui", "ui", "look @ui/ "},
+		{"opencode", "、und", "/undo", "/undo "},
+	} {
+		ps := &paneState{draft: tc.draft}
+		c, ok := a.completion(core.Session{Agent: core.AgentKind(tc.agent), Cwd: dir}, ps)
+		i := slices.IndexFunc(c.items, func(item completionItem) bool { return item.label == tc.label })
+		if !ok || i < 0 {
+			t.Errorf("%s %q: no %q in %+v", tc.agent, tc.draft, tc.label, c.items)
+			continue
+		}
+		if ps.complete(c, i); ps.draft != tc.want {
+			t.Errorf("%s %q: %q, want %q", tc.agent, tc.draft, ps.draft, tc.want)
+		}
+	}
+	// These have to leave Enter to the message.
+	for _, tc := range []struct{ agent, draft string }{
+		{"claude", "costs $5"}, {"claude", "echo $HOME"}, {"pi", "see /review"}, {"codex", "see /review"},
+		{"claude", "/Users/me/shot.png"}, {"claude", "me@chat"}, {"agy", "@general"}, {"codex", "@general"},
+	} {
+		if c, ok := a.completion(core.Session{Agent: core.AgentKind(tc.agent), Cwd: dir}, &paneState{draft: tc.draft}); ok {
+			t.Errorf("%s %q opens %+v", tc.agent, tc.draft, c.items)
+		}
+	}
+}
+
+// The panel is for the word at the caret, and leaves what comes after it.
+func TestCompletionAtTheCaret(t *testing.T) {
+	const dir = "/work"
+	a, _ := openTestSession(t, Options{Backend: NewDemoStore(), Mode: theme.ModeLight, Workspace: t.TempDir()})
+	a.files.folders = map[string]*folderFiles{dir: {at: time.Now().Add(time.Hour), list: withFolders([]string{"ui/chat.go"})}}
+	sess := core.Session{Agent: core.AgentClaude, Cwd: dir}
+	at := func(draft string, caret int) *paneState {
+		ps := &paneState{draft: draft, editor: text.NewEditor("")}
+		setText(ps.editor, draft, caret)
+		return ps
+	}
+	ps := at("看 @chat 这个 file", 7)
+	c, ok := a.completion(sess, ps)
+	if !ok {
+		t.Fatal("no panel in the middle of the message")
+	}
+	ps.complete(c, 0)
+	if want := "看 @ui/chat.go 这个 file"; ps.draft != want || ps.editor.String() != want || ps.editor.Caret() != len([]rune("看 @ui/chat.go ")) {
+		t.Fatalf("draft %q, field %q, caret %d", ps.draft, ps.editor.String(), ps.editor.Caret())
+	}
+	for draft, caret := range map[string]int{"look @chat": 3, "look @chat.go": 7, "look @ui/chat.go now": 16} {
+		if c, ok := a.completion(sess, at(draft, caret)); ok {
+			t.Errorf("%q at %d opens %+v", draft, caret, c.items)
+		}
+	}
+}
+
+func TestACommandStaysBeforeItsFiles(t *testing.T) {
+	for text, want := range map[string]string{
+		"/review this":     `/review this "/tmp/a b.png" /tmp/c.png`,
+		"what is this?":    `"/tmp/a b.png" /tmp/c.png what is this?`,
+		"/Users/me/x.go ?": `"/tmp/a b.png" /tmp/c.png /Users/me/x.go ?`,
+	} {
+		if got := joinMessage([]string{"/tmp/a b.png", "/tmp/c.png"}, text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
+// A conversation put off comes back when it asks something new, but not for what
+// it asked already.
+func TestAPutOffChatThatAsksIsBack(t *testing.T) {
+	question := func(q string) *core.PendingPrompt { return &core.PendingPrompt{Agent: core.AgentClaude, Question: &q} }
+	now := time.Now()
+	p := &prefs{}
+	p.data.fill()
+	s := core.Session{ID: "claude:a", SessionID: "a", Agent: core.AgentClaude, PendingPrompt: question("Run rm?")}
+	p.putOff(prefsKey(s), now.Add(time.Hour))
+	p.putOffAsking(prefsKey(s), asks(s))
+	step := func(after time.Duration, pr *core.PendingPrompt, want bool) {
+		t.Helper()
+		s.PendingPrompt = pr
+		if off, _ := p.putOffStill(s, now.Add(after)); off != want {
+			t.Fatalf("after %s: put off %v, want %v", after, off, want)
+		}
+	}
+	step(time.Minute, question("Run rm?"), true) // what it was put off with
+	step(2*time.Minute, nil, true)
+	step(3*time.Minute, question("Run make?"), true) // it may be a screen redrawn
+	step(3*time.Minute+time.Second, nil, true)
+	step(4*time.Minute, question("Run make?"), true)
+	step(4*time.Minute+askSettle, question("Run make?"), false)
+	step(5*time.Minute, nil, false)
+	if len(p.data.Later) != 0 || len(p.data.LaterAsked) != 0 {
+		t.Errorf("kept %+v", p.data)
+	}
+}
+
+func TestCompactionUnfoldsItsSummary(t *testing.T) {
+	store := NewDemoStore()
+	a, sess := openTestSession(t, Options{Backend: store, Mode: theme.ModeLight})
+	id := a.ActiveSessionID()
+	store.chats[id] = append(store.chats[id], core.ChatItem{ID: "compacted", Kind: core.ItemNotice, Text: "Context compacted", Summary: "Goal: rename the helper"})
+	shows := func() bool {
+		if err := errors.Join(sess.Frame(), sess.Rest()); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(sess.Texts(), "Goal: rename the helper")
+	}
+	if shows() {
+		t.Fatal("the summary is open at first")
+	}
+	click(t, sess, "Context compacted")
+	if !shows() {
+		t.Errorf("no summary in %q", sess.Texts())
 	}
 }

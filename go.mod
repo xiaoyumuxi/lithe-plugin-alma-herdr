@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261225125925-5ce1dd67742d
 	github.com/creack/pty v1.1.24
+	github.com/klauspost/compress v1.20.2
 	github.com/vivaui/viva v0.7.1
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.64.0
