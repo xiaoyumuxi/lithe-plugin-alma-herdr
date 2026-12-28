@@ -31,10 +31,13 @@ func decodeBitmap(data []byte) image.Image {
 // The marks of the CLIs, as Alma draws them: in their colors for the agent in
 // use, in one quiet ink elsewhere.
 var (
-	markOpenCode = compileIcon([]byte(`<svg viewBox="0 0 24 24"><path d="M2 2H22V22H2ZM7 7V17H17V7Z"/></svg>`))
-	markClaude   = compileIcon(assets.Claude)
-	markPi       = compileIcon(assets.Pi)
-	markAgy      = compileIcon(assets.Agy)
+	markOpenCode = compileIcon([]byte(`<svg viewBox="0 0 20 20" stroke-width="0">
+		<path fill="currentColor" d="M2 0H18V20H2ZM6 4V16H14V4Z"/>
+		<path fill="#80848C" d="M6 8H14V16H6Z"/>
+	</svg>`))
+	markClaude = compileIcon(assets.Claude)
+	markPi     = compileIcon(assets.Pi)
+	markAgy    = compileIcon(assets.Agy)
 
 	markClaudeInk = inkOnly(markClaude)
 	markPiInk     = inkOnly(markPi)
