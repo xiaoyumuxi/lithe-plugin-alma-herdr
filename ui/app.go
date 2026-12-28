@@ -99,8 +99,14 @@ type paneState struct {
 	blocks          []chatBlock
 	shown           []shownPicture // the pictures of the last paint, in order
 	blocksOf        uint64         // the items they are made of
-	hoverTurn       int            // the turn the pointer is on
-	copied          string         // the message that was just copied
+	usageCard       usageCard
+	replyMenu       string
+	menuOpen        bool
+	reactionMenu    string
+	reactionOpen    bool
+	translations    map[string]string
+	hoverTurn       int    // the turn the pointer is on
+	copied          string // the message that was just copied
 	copiedAt        time.Time
 	queuedAt        time.Time // when the CLI was asked to take queuedIDs now
 	queuedIDs       string
@@ -174,7 +180,8 @@ type App struct {
 	activeSessionID   string
 	viewMode          ViewMode
 
-	prefs *prefs
+	speech *speechPlayback
+	prefs  *prefs
 
 	// translation holds the AI translation of the thinking and replies shown.
 	translation translationStore
@@ -290,6 +297,7 @@ func (a *App) wake() {
 
 // Close detaches backend subscriptions and writes down what is to be remembered.
 func (a *App) Close() {
+	a.stopSpeech()
 	_ = a.prefs.save()
 	if a.unsub != nil {
 		a.unsub()
@@ -327,6 +335,9 @@ func (a *App) ActiveSessionID() string { return a.activeSessionID }
 func (a *App) SelectSession(id string) {
 	if id == "" {
 		return
+	}
+	if a.activeSessionID != id {
+		a.stopSpeech()
 	}
 	a.activeSessionID = id
 	a.closeViewer()

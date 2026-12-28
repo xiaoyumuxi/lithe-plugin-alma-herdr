@@ -60,11 +60,12 @@ func AgyFullPath(transcriptPath string) string {
 func (a *AgyParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 	type rawStepLine struct {
 		raw  []byte
+		pos  int
 		step float64
 	}
 	var lines []rawStepLine
-	eachLine(buf, func(line []byte, _ int) {
-		lines = append(lines, rawStepLine{raw: line, step: agyStepOf(line)})
+	eachLine(buf, func(line []byte, pos int) {
+		lines = append(lines, rawStepLine{raw: line, pos: pos, step: agyStepOf(line)})
 	})
 
 	// Reverse-floor pass: drop steps superseded by a later /rewind.
@@ -161,7 +162,7 @@ func (a *AgyParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 		switch strField(e, "type") {
 		case "USER_INPUT":
 			if text := AgyUserText(strField(e, "content")); text != "" {
-				acc.push(core.ChatItem{
+				acc.pushUser(state, l.pos, core.ChatItem{
 					ID:   id,
 					Kind: core.ItemUser,
 					Time: when,
@@ -169,6 +170,7 @@ func (a *AgyParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 				})
 			}
 		case "PLANNER_RESPONSE":
+			acc.usage.agy(int(si), e)
 			waiting = nil
 			if thinking := trimSpace(strField(e, "thinking")); thinking != "" {
 				acc.push(core.ChatItem{

@@ -34,9 +34,12 @@ func (c *CodexParser) Agent() core.AgentKind { return core.AgentCodex }
 // `compacted`) into normalized core.ChatItems.
 func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 	acc := newParseAccum(state)
+	usage := acc.usage
 
-	eachLine(buf, func(line []byte, _ int) {
+	eachLine(buf, func(line []byte, pos int) {
 		if !bytes.Contains(line, []byte(`"response_item"`)) &&
+			!bytes.Contains(line, []byte(`"token_count"`)) &&
+			!bytes.Contains(line, []byte(`"task_started"`)) &&
 			!bytes.Contains(line, []byte(`"turn_aborted"`)) &&
 			!bytes.Contains(line, []byte(`"task_complete"`)) &&
 			!bytes.Contains(line, []byte(`"compacted"`)) &&
@@ -72,7 +75,14 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 		}
 		if etype == "event_msg" {
 			switch strField(pl, "type") {
+			case "task_started":
+				usage.publish(acc)
+				usage.begin()
+			case "token_count":
+				usage.codex(asMap(pl["info"]))
 			case "turn_aborted":
+				usage.publish(acc)
+				*usage = turnUsage{total: usage.total}
 				acc.push(core.ChatItem{
 					ID:   lineItemID(),
 					Kind: core.ItemNotice,
@@ -80,6 +90,10 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 					Text: "Interrupted",
 				})
 			case "task_complete":
+				usage.stats.DurationMS = tokenInt(pl["duration_ms"])
+				usage.stats.FirstTokenMS = tokenInt(pl["time_to_first_token_ms"])
+				usage.publish(acc)
+				*usage = turnUsage{total: usage.total}
 				if msg := codexTurnError(pl["error"]); msg != "" {
 					acc.push(core.ChatItem{
 						ID:   lineItemID(),
@@ -114,16 +128,17 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 				}
 				images := codexImages(blocks)
 				if item, ok := userItem(lineItemID(), when, text, images); ok {
-					acc.push(item)
+					acc.pushUser(state, pos, item)
 				}
 			case "assistant":
 				cleaned := trimSpace(stripCodexCitations(text))
 				if cleaned != "" && !isGuardianAssessment(cleaned) {
 					acc.push(core.ChatItem{
-						ID:   lineItemID(),
-						Kind: core.ItemAssistant,
-						Time: when,
-						Text: cleaned,
+						ID:              lineItemID(),
+						Kind:            core.ItemAssistant,
+						Time:            when,
+						Text:            cleaned,
+						MemoryCitations: codexMemoryCitations(text),
 					})
 				}
 			}
@@ -173,6 +188,18 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 	})
 
 	return acc.finish()
+}
+
+func codexMemoryCitations(text string) string {
+	var entries []string
+	for _, citation := range reCodexMemCitation.FindAllString(text, -1) {
+		_, tail, ok := strings.Cut(citation, "<citation_entries>")
+		body, _, closed := strings.Cut(tail, "</citation_entries>")
+		if ok && closed {
+			entries = append(entries, strings.TrimSpace(body))
+		}
+	}
+	return strings.Join(entries, "\n")
 }
 
 // codexTurnError reads why a turn failed: `{"message": ...}`, or plain text.

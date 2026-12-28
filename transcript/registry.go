@@ -38,6 +38,8 @@ type DiscoverOptions struct {
 // ParseState carries cross-chunk tool-call pairing state and parser metadata
 // across incremental reads.
 type ParseState struct {
+	firstTurn *pageBoundary
+	turn      turnUsage
 	Path      string
 	Sidechain bool
 	// Tools maps tool_call_id -> pointer to the previously parsed ChatItem so a

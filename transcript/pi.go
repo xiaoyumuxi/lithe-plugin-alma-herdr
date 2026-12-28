@@ -97,7 +97,7 @@ func parsePiFamilyLines(buf []byte, state *ParseState) []core.ChatItem {
 		transcriptPath = state.Path
 	}
 
-	eachLine(buf, func(line []byte, _ int) {
+	eachLine(buf, func(line []byte, pos int) {
 		var e map[string]any
 		if json.Unmarshal(line, &e) != nil || e == nil {
 			return
@@ -137,9 +137,10 @@ func parsePiFamilyLines(buf []byte, state *ParseState) []core.ChatItem {
 		switch strField(m, "role") {
 		case "user":
 			texts, images := piExtractBlocks(blocks, transcriptPath)
-			acc.push(userItems(uuid, when, strings.Join(texts, "\n"), images)...)
+			acc.pushUser(state, pos, userItems(uuid, when, strings.Join(texts, "\n"), images)...)
 		case "assistant":
 			base := piMessageID(uuid, m)
+			acc.usage.pi(firstNonEmpty(uuid, base), m)
 			for i, raw := range blocks {
 				b := asMap(raw)
 				if b == nil {
@@ -743,16 +744,8 @@ func readPiFamilySettings(tail, head []byte) core.AgentSettings {
 						out.ContextTokens = explicit
 						contextKnown = true
 					} else {
-						inp := tokenInt(u["input"])
-						cr := tokenInt(u["cacheRead"])
-						cw := tokenInt(u["cacheWrite"])
-						outTok := tokenInt(u["output"])
-						tokens := inp + cr + cw
-						// Skip synthetic 1-token cacheRead placeholders on split tool-call records.
-						if tokens > 0 && !(inp == 0 && outTok == 0 && cw == 0 && cr <= 1) {
-							out.ContextTokens = tokens
-							contextKnown = true
-						}
+						out.ContextTokens = piUsage(u).Input
+						contextKnown = out.ContextTokens > 0
 					}
 				}
 			}

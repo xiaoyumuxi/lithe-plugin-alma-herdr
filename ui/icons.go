@@ -31,6 +31,8 @@ func compileIcon(svg []byte) gfx.Icon {
 }
 
 var (
+	iconSmile          = lucide(`<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>`)
+	iconVolume         = lucide(`<path d="M11 5 6 9H2v6h4l5 4zM15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/>`)
 	iconGitHub         = lucide(`<path d="M15 22v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 19 4.77 5.07 5.07 0 0 0 18.91 1S17.73.65 15 2.48a13.38 13.38 0 0 0-7 0C5.27.65 4.09 1 4.09 1A5.07 5.07 0 0 0 4 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 8 18.13V22"/><path d="M8 19c-3.25 1-3.25-1.5-4.5-2"/>`)
 	iconAlertCircle    = lucide(`<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`)
 	iconAlertTriangle  = lucide(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`)
