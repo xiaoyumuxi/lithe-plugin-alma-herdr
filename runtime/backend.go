@@ -217,7 +217,7 @@ func (b *LiveBackend) Close() error {
 	return errors.Join(err, b.ptyMgr.CloseAll())
 }
 
-// DiscoverNow scans disk for local sessions across all 5 supported agents
+// DiscoverNow scans disk for local sessions across all supported agents
 // (claude, codex, agy, pi, omp) and merges new ones into the workspace and
 // session tables. After the first scan it only opens transcripts written since.
 func (b *LiveBackend) DiscoverNow() error {
@@ -657,9 +657,17 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		st.session.Queued = queued
 		st.dropQueuedEchoes(queued)
 	}
+	if page.Replace {
+		st.live.unanswered = false
+		st.session.TurnTitle = ""
+		st.session.Todos = nil
+		st.setItems(page.Items, page.HasMore)
+	}
 	if len(page.Items) > 0 {
 		st.dropEchoes(page.Items)
-		st.mergeTail(page.Items, page.HasMore)
+		if !page.Replace {
+			st.mergeTail(page.Items, page.HasMore)
+		}
 		st.streamStopped(b.now())
 		if todos, ok := core.ExtractTodosFromItems(st.items); ok {
 			st.session.Todos = todos

@@ -2,7 +2,7 @@
 
 基于 **Alma 的 Herdr** 改装、使用 [Viva](https://github.com/vivaui/viva) 实现的 [Lithe IDE](https://github.com/1lck/Lithe-IDEA) 多 Agent 对话插件（插件 ID：`io.github.xiaoyumuxi.alma-herdr`），也可作为独立桌面程序运行。
 
-在一个窗口里与 **Claude Code**、**Codex**、**Antigravity（agy）**、**pi**、**omp** 对话。与 Alma 的 Herdr 同样采用**界面和终端各管一半**的方式：
+在一个窗口里与 **Claude Code**、**Codex**、**Antigravity（agy）**、**pi**、**omp**、**OpenCode** 对话。与 Alma 的 Herdr 同样采用**界面和终端各管一半**的方式：
 
 - **Chat**：读取各家 CLI 写在本机的会话日志，渲染为消息、工具步骤与 diff。
 - **Terminal**：每个会话背后是真实终端里运行的原版 CLI；审批弹窗与工作状态从屏幕实时识别，你的消息和按键直接输入终端。
@@ -20,7 +20,8 @@
   - Windows x64（`windows-x64`）
   - Linux x64（`linux-x64`）
   - Linux ARM64（`linux-arm64`）
-- **使用对话**需在本机安装并登录对应的 Agent CLI（`claude`、`codex`、`agy`、`pi` 或 `omp`）
+- **OpenCode** 以 2.6.7 为准，支持 PATH 或 `~/.opencode/bin` 安装。会话列表只读访问 `$XDG_DATA_HOME/opencode/opencode.db`（默认 `~/.local/share/opencode/opencode.db`），兼容 v1、v2 历史。默认遵循 CLI 权限配置，自动同意使用 `--auto`。模型切换、首次信任和交互审批在 Terminal 中操作。每轮统计按请求累加，输入包含缓存读写，输出取 CLI 的 `tokens.output`。
+- **使用对话**需在本机安装并登录对应的 Agent CLI（`claude`、`codex`、`agy`、`pi`、`omp` 或 `opencode`）
 
 ## 安装
 
@@ -85,7 +86,7 @@ go run ./cmd/alma-herdr -demo      # 演示模式（仅使用示例会话，不�
 | 包 | 内容 |
 | --- | --- |
 | `core` | 共享类型与 `Backend` 接口 |
-| `transcript` | 五种 CLI 会话日志的发现、解析与增量读取 |
+| `transcript` | 六种 CLI 会话记录的发现、解析与增量读取 |
 | `limit` | 限流提示识别与恢复时间计算 |
 | `pty` | CLI 启动参数、PTY/ConPTY、VT 屏幕与滚动历史、按键编码 |
 | `hc` | `herdr-core` 客户端：启动、接回与断开托管终端 |

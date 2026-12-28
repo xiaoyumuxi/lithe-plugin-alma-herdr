@@ -47,30 +47,34 @@ type ParseState struct {
 	Tools map[string]*core.ChatItem
 }
 
-// Parser is the unified per-agent transcript parser and discovery contract.
-type Parser interface {
+// Source locates conversations on disk, including sessions sharing a database.
+type Source interface {
 	Agent() core.AgentKind
+	Discover(opts DiscoverOptions) ([]DiscoveredSession, error)
+	FindTranscript(sessionID, cwd string, opts DiscoverOptions) string
+}
+
+// Parser reads line-oriented transcripts.
+type Parser interface {
+	Source
 	ParseLines(lines []byte, state *ParseState) []core.ChatItem
 	ReadSettings(tail, head []byte, path string) core.AgentSettings
 	PendingQueue(tail []byte) []core.QueuedMessage
-	Discover(opts DiscoverOptions) ([]DiscoveredSession, error)
-	FindTranscript(sessionID, cwd string, opts DiscoverOptions) string
 }
 
 // Registry holds parsers for all supported coding CLI agents.
 type Registry struct {
 	mu      sync.RWMutex
-	parsers map[core.AgentKind]Parser
+	parsers map[core.AgentKind]Source
 	order   []core.AgentKind
 }
 
 // NewRegistry returns an empty Registry.
 func NewRegistry() *Registry {
-	return &Registry{parsers: map[core.AgentKind]Parser{}}
+	return &Registry{parsers: map[core.AgentKind]Source{}}
 }
 
-// DefaultRegistry returns a Registry pre-populated with all 5 supported
-// agents: claude, codex, agy, pi, and omp.
+// DefaultRegistry returns a Registry pre-populated with all supported agents.
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
 	r.Register(NewClaudeParser())
@@ -78,11 +82,12 @@ func DefaultRegistry() *Registry {
 	r.Register(NewAgyParser())
 	r.Register(NewPiParser())
 	r.Register(NewOmpParser())
+	r.Register(openCodeSource{})
 	return r
 }
 
-// Register installs or replaces a Parser for its Agent().
-func (r *Registry) Register(p Parser) {
+// Register installs or replaces a Source for its Agent().
+func (r *Registry) Register(p Source) {
 	if p == nil {
 		return
 	}
@@ -95,8 +100,8 @@ func (r *Registry) Register(p Parser) {
 	r.parsers[k] = p
 }
 
-// Get looks up the Parser registered for agent.
-func (r *Registry) Get(agent core.AgentKind) (Parser, bool) {
+// Get looks up the Source registered for agent.
+func (r *Registry) Get(agent core.AgentKind) (Source, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	p, ok := r.parsers[agent]
@@ -138,7 +143,7 @@ func (r *Registry) Discover(agent core.AgentKind, opts DiscoverOptions) ([]Disco
 // DiscoverAll lists discovered sessions across all registered agents, newest first.
 func (r *Registry) DiscoverAll(opts DiscoverOptions) ([]DiscoveredSession, error) {
 	r.mu.RLock()
-	parsers := make([]Parser, 0, len(r.order))
+	parsers := make([]Source, 0, len(r.order))
 	for _, k := range r.order {
 		parsers = append(parsers, r.parsers[k])
 	}
@@ -156,7 +161,7 @@ func (r *Registry) DiscoverAll(opts DiscoverOptions) ([]DiscoveredSession, error
 	return all, nil
 }
 
-// FindTranscript locates the JSONL transcript file for sessionID (and optional cwd).
+// FindTranscript locates the transcript for sessionID (and optional cwd).
 func (r *Registry) FindTranscript(agent core.AgentKind, sessionID, cwd string, opts DiscoverOptions) string {
 	p, ok := r.Get(agent)
 	if !ok {

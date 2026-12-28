@@ -65,6 +65,13 @@ type Turns struct {
 
 // Read brings the list up to date with the transcript of r.
 func (t *Turns) Read(r *Reader) ([]core.ChatTurn, error) {
+	if r.oc != nil {
+		h, err := readOpenCode(r.path)
+		if err != nil {
+			return nil, err
+		}
+		return AddTurns(nil, h.items), nil
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f, err := os.Open(r.path)

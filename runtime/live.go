@@ -355,6 +355,9 @@ func (b *LiveBackend) inUse(agent core.AgentKind, sessionID, path string) bool {
 	if path == "" {
 		return false
 	}
+	if agent == core.AgentOpenCode {
+		return transcript.OpenCodeBusy(path)
+	}
 	if agent == core.AgentAgy {
 		path = filepath.Dir(filepath.Dir(filepath.Dir(path))) // brain/<id>
 	}
@@ -916,6 +919,9 @@ func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg o
 	// if it had been sent (server-go/internal/herdr/submit.go).
 	for try := range enterTries {
 		screen := driver.PlainText()
+		if agent == core.AgentOpenCode && !prompt.ComposerReady(agent, screen) {
+			return false, true
+		}
 		if prompt.ScreenDialog(screen) && prompt.ParsePromptForAgent(agent, screen) != nil {
 			return false, true
 		}

@@ -26,7 +26,7 @@ func TestDirectoryEncodings(t *testing.T) {
 	}
 }
 
-func TestDiscoverAllFiveAgents(t *testing.T) {
+func TestDiscoverAllAgents(t *testing.T) {
 	home := t.TempDir()
 	tmpDir := filepath.Join(home, "tmp")
 	cwd := filepath.Join(home, "work", "demo")
@@ -69,6 +69,7 @@ func TestDiscoverAllFiveAgents(t *testing.T) {
 	mustWrite(t, filepath.Join(home, ".gemini", "antigravity-cli", "brain", "agy-sub", ".system_generated", "logs", "transcript.jsonl"),
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","created_at":"2026-12-20T12:00:00Z","content":"do this"}`+"\n")
 
+	dbPath, _ := newOpenCodeFixture(t, home, cwd)
 	reg := DefaultRegistry()
 	opts := DiscoverOptions{
 		HomeDir: home,
@@ -79,8 +80,8 @@ func TestDiscoverAllFiveAgents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverAll: %v", err)
 	}
-	if len(all) != 5 {
-		t.Fatalf("DiscoverAll found %d sessions, want 5: %+v", len(all), all)
+	if len(all) != 6 {
+		t.Fatalf("DiscoverAll found %d sessions, want 6: %+v", len(all), all)
 	}
 
 	foundByAgent := map[core.AgentKind]DiscoveredSession{}
@@ -96,7 +97,7 @@ func TestDiscoverAllFiveAgents(t *testing.T) {
 		t.Fatalf("omp title = %q, want %q", foundByAgent[core.AgentOmp].Title, "Demo OMP Task")
 	}
 
-	// Verify FindTranscript for all 5 agents.
+	// Verify FindTranscript for all agents.
 	cases := []struct {
 		agent core.AgentKind
 		id    string
@@ -107,6 +108,7 @@ func TestDiscoverAllFiveAgents(t *testing.T) {
 		{core.AgentAgy, "agy-01", agyPath},
 		{core.AgentPi, "pi-01", piPath},
 		{core.AgentOmp, "omp-01", ompPath},
+		{core.AgentOpenCode, "ses_demo", filepath.Join(dbPath, "ses_demo")},
 	}
 	for _, tc := range cases {
 		got := reg.FindTranscript(tc.agent, tc.id, cwd, opts)

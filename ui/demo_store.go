@@ -12,7 +12,7 @@ import (
 )
 
 // DemoStore is a rich, live-interactive in-memory core.Backend pre-populated
-// with realistic sessions for all 5 supported CLIs (claude, codex, agy, pi, omp)
+// with realistic sessions for all supported CLIs
 // across three workspaces (alma, herdr, website), matching Alma Herdr's light
 // and dark showcase aesthetic.
 type DemoStore struct {
@@ -30,7 +30,7 @@ type DemoStore struct {
 	now         time.Time
 }
 
-// NewDemoStore builds a fresh 5-agent DemoStore ready for interactive use and tests.
+// NewDemoStore builds a fresh DemoStore ready for interactive use and tests.
 func NewDemoStore() *DemoStore {
 	base := time.Date(2026, 4, 15, 22, 42, 0, 0, time.Local)
 	d := &DemoStore{
@@ -745,6 +745,7 @@ func (d *DemoStore) seed(now time.Time) {
 		days                                      int
 		archived                                  bool
 	}{
+		{"s-opencode", "ws-alma", "Request retries", "retry", "How often should we retry?", "Try three times with exponential backoff.", core.AgentOpenCode, core.PermissionAsk, 6, false},
 		{"s-pi-icons", "ws-alma", "Icon export script", "icons", "Export the tray icons at 1x and 2x.", "`scripts/icons.sh` now writes both sizes into `build/`.", core.AgentPi, core.PermissionAsk, 4, false},
 		{"s-claude-search", "ws-alma", "Search ranking", "search", "Rank exact title matches first.", "Exact titles now come before prefixes, and both before the text of a message.", core.AgentClaude, core.PermissionBypass, 31, false},
 		{"s-codex-crash", "ws-herdr", "Crash on empty workspace", "fix/empty-workspace", "herdr crashes when a workspace has no panes.", "The layout divided by the number of panes. It returns early for an empty workspace now, with a test.", core.AgentCodex, core.PermissionAuto, 9, true},

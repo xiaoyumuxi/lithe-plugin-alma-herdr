@@ -31,6 +31,10 @@ func decodeBitmap(data []byte) image.Image {
 // The marks of the CLIs, as Alma draws them: in their colors for the agent in
 // use, in one quiet ink elsewhere.
 var (
+	markOpenCode = compileIcon([]byte(`<svg viewBox="0 0 20 20" stroke-width="0">
+		<path fill="currentColor" d="M2 0H18V20H2ZM6 4V16H14V4Z"/>
+		<path fill="#80848C" d="M6 8H14V16H6Z"/>
+	</svg>`))
 	markClaude = compileIcon(assets.Claude)
 	markPi     = compileIcon(assets.Pi)
 	markAgy    = compileIcon(assets.Agy)
@@ -92,6 +96,12 @@ func renderAgentMark(p theme.Palette, agent core.AgentKind, box float32, muted b
 			} else {
 				ui.Image(markAgyColor()).Size(box-1, box-1)
 			}
+		case core.AgentOpenCode:
+			ink := p.Foreground
+			if muted {
+				ink = grey
+			}
+			ui.Icon(markOpenCode).Size(box-1, box-1).Color(ink)
 		case core.AgentPi, core.AgentOmp:
 			icon := markPi
 			if muted {

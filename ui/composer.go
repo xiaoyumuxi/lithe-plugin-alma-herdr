@@ -141,7 +141,7 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session, toolbar u
 	}
 	mode := sess.EffectivePermissionMode()
 	ui.Key("chip-permission")
-	b := ui.ButtonBase(i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", permLabel(mode))).Tooltip(permTip(mode)).Height(theme.SendButtonSize).
+	b := ui.ButtonBase(i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", permLabel(sess.Agent, mode))).Tooltip(permTip(sess.Agent, mode)).Height(theme.SendButtonSize).
 		PadX(5.5).Gap(3.25).Radius(theme.RadiusRow).Items(ui.Center).Shrink(0)
 	if a.permMenuOpen {
 		b.Background(p.Hover)
@@ -152,7 +152,7 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session, toolbar u
 	b.Children(func() {
 		ui.Icon(permIcon(mode)).Size(10.5, 10.5).Color(ink).Shrink(0)
 		if a.chatWidth >= 400 {
-			ui.Text(permShortLabel(mode)).FontSize(theme.FontMeta).Color(ink)
+			ui.Text(permShortLabel(sess.Agent, mode)).FontSize(theme.FontMeta).Color(ink)
 		}
 	})
 	if b.Clicked() && canSwitchPermission(sess) {

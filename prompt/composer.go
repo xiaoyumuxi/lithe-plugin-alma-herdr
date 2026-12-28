@@ -18,6 +18,9 @@ var (
 // when the screen shows no box.
 func composerText(screen string) (string, bool) {
 	lines := blankHcNotes(strings.Split(StripAnsi(screen), "\n"))
+	if text, ok := openCodeComposer(lines); ok {
+		return text, true
+	}
 	from, to := codexComposerRow(lines), 0
 	if from >= 0 {
 		for to = from + 1; to < len(lines) && strings.TrimSpace(lines[to]) != ""; to++ {

@@ -11,7 +11,7 @@ import (
 	"alma-herdr/core"
 )
 
-func TestRegistryAllFiveAgents(t *testing.T) {
+func TestRegistryAllAgents(t *testing.T) {
 	reg := DefaultRegistry()
 	got := reg.Agents()
 	want := []core.AgentKind{
@@ -20,6 +20,7 @@ func TestRegistryAllFiveAgents(t *testing.T) {
 		core.AgentAgy,
 		core.AgentPi,
 		core.AgentOmp,
+		core.AgentOpenCode,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("registered agents = %v, want %v", got, want)

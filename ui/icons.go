@@ -1,6 +1,5 @@
 // Package ui implements Alma Herdr's minimalist CLI-beautification desktop
-// interface using Viva (github.com/vivaui/viva), supporting all 5 coding CLI
-// agents: claude, codex, agy, pi, and omp.
+// interface using Viva (github.com/vivaui/viva), supporting all coding CLIs in core.AllAgents.
 package ui
 
 import (

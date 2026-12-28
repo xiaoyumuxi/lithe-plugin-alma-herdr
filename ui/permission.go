@@ -52,7 +52,15 @@ func permInk(p theme.Palette, mode string, quiet bool) gfx.Color {
 
 // permLabel names mode. A mode that is none of the tiers, such as "plan", keeps
 // its own name; one the CLI has not told is not known.
-func permLabel(mode string) string {
+func permLabel(agent core.AgentKind, mode string) string {
+	if agent == core.AgentOpenCode {
+		switch mode {
+		case core.PermissionAsk:
+			return i18n.T("lithe.permission.config", "Use config")
+		case core.PermissionBypass:
+			return i18n.T("lithe.permission.allow", "Auto-approve")
+		}
+	}
 	switch mode {
 	case core.PermissionAsk:
 		return i18n.T("herdr.permission.ask", "Ask every time")
@@ -68,15 +76,19 @@ func permLabel(mode string) string {
 	return upperFirst(mode)
 }
 
-func permShortLabel(mode string) string {
-	if mode == core.PermissionAsk {
+func permShortLabel(agent core.AgentKind, mode string) string {
+	if mode == core.PermissionAsk && agent != core.AgentOpenCode {
 		return i18n.T("herdr.permission.askShort", "Ask")
 	}
-	return permLabel(mode)
+	return permLabel(agent, mode)
 }
 
 func permDetail(agent core.AgentKind, mode string) string {
 	switch {
+	case agent == core.AgentOpenCode && mode == core.PermissionAsk:
+		return i18n.T("lithe.permission.configDetail", "Follow OpenCode permission rules")
+	case agent == core.AgentOpenCode && mode == core.PermissionBypass:
+		return i18n.T("lithe.permission.allowDetail", "Allow actions unless explicitly denied (--auto)")
 	case mode == core.PermissionBypass:
 		return i18n.T("herdr.permission.bypassDetail", "Skip all permission prompts")
 	case mode == core.PermissionAuto && agent == core.AgentClaude:
@@ -87,7 +99,10 @@ func permDetail(agent core.AgentKind, mode string) string {
 	return i18n.T("herdr.permission.askDetail", "Confirm before risky actions")
 }
 
-func permTip(mode string) string {
+func permTip(agent core.AgentKind, mode string) string {
+	if agent == core.AgentOpenCode && mode != "" {
+		return permDetail(agent, mode)
+	}
 	switch mode {
 	case core.PermissionBypass:
 		return i18n.T("herdr.permission.bypassTip", "Full access (skip prompts) · Click to switch")
@@ -96,9 +111,9 @@ func permTip(mode string) string {
 	case core.PermissionAsk:
 		return i18n.T("herdr.permission.askTip", "Ask every time · Click to switch")
 	case "":
-		return permLabel(mode)
+		return permLabel(agent, mode)
 	}
-	return i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", permLabel(mode))
+	return i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", permLabel(agent, mode))
 }
 
 // canSwitchPermission reports whether the CLI of sess can be put in another tier
@@ -146,11 +161,11 @@ func (a *App) permissionPopover(p theme.Palette, anchor ui.Box, open *bool, side
 
 func (a *App) renderPermissionOption(p theme.Palette, agent core.AgentKind, mode string, on, busy bool) bool {
 	ui.Key("perm-" + mode)
-	return ui.ButtonBase(permLabel(mode)).Column().FillWidth().Items(ui.Start).Gap(1.5).PadSides(5, 7.5, 5, 7.5).Radius(theme.RadiusRow).
+	return ui.ButtonBase(permLabel(agent, mode)).Column().FillWidth().Items(ui.Start).Gap(1.5).PadSides(5, 7.5, 5, 7.5).Radius(theme.RadiusRow).
 		Disabled(busy).Hover(ui.Look{}.Background(p.Hover)).Children(func() {
 		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
 			ui.Icon(permIcon(mode)).Size(12, 12).Color(permInk(p, mode, false)).Shrink(0)
-			ui.Text(permLabel(mode)).FontSize(12.5).LineHeight(16).Weight(gfx.WeightMedium).Color(p.Foreground).Ellipsis().Grow(1).MinWidth(0)
+			ui.Text(permLabel(agent, mode)).FontSize(12.5).LineHeight(16).Weight(gfx.WeightMedium).Color(p.Foreground).Ellipsis().Grow(1).MinWidth(0)
 			if on {
 				ui.Icon(iconCheck).Size(13, 13).Color(p.Foreground).Shrink(0)
 			}

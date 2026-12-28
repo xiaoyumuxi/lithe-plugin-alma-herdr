@@ -159,6 +159,11 @@ func parseStatusRow(screen string) (st *core.StatusLine, interruptible bool) {
 		}
 	}
 	if input < 0 {
+		for i := len(raw) - 2; i >= 0; i-- {
+			if strings.HasPrefix(strings.TrimSpace(raw[i]), "╹▀▀") {
+				return nil, strings.Contains(raw[i+1], "esc interrupt")
+			}
+		}
 		return nil, interruptible
 	}
 	// Claude tells in the row under its input box that a turn runs, also while

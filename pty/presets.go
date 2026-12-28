@@ -2,6 +2,7 @@ package pty
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -142,18 +143,30 @@ var presets = map[core.AgentKind]LaunchPreset{
 		NewSessionFlag: "--session-id",
 		ResumeFlag:     "--session",
 	},
+	core.AgentOpenCode: {
+		Agent:       core.AgentOpenCode,
+		DisplayName: "OpenCode",
+		Binary:      "opencode",
+		DefaultEnv:  []string{"TERM=xterm-256color", "COLORTERM=truecolor"},
+		DefaultArgs: []string{"--log-level", "warn"},
+		PermArgs:    map[string][]string{core.PermissionBypass: {"--auto"}},
+		ResumeFlag:  "--session",
+	},
 }
 
-// SupportedAgents returns all 5 agent kinds supported by the PTY launcher in
-// canonical order.
-func SupportedAgents() []core.AgentKind {
-	return []core.AgentKind{
-		core.AgentClaude,
-		core.AgentCodex,
-		core.AgentAgy,
-		core.AgentPi,
-		core.AgentOmp,
+// SupportedAgents returns the coding CLIs in display order.
+func SupportedAgents() []core.AgentKind { return core.AllAgents() }
+
+// The OpenCode installer updates the shell profile, which a desktop app may never load.
+func openCodeBinary() string {
+	if _, err := exec.LookPath("opencode"); err != nil {
+		if home, err := os.UserHomeDir(); err == nil {
+			if path, err := exec.LookPath(filepath.Join(home, ".opencode", "bin", "opencode")); err == nil {
+				return path
+			}
+		}
 	}
+	return "opencode"
 }
 
 // PresetFor returns the launch preset for the given agent kind.
@@ -189,6 +202,9 @@ func BuildCommand(cfg LaunchConfig) (binary string, args []string, env []string)
 	binary = strings.TrimSpace(cfg.Binary)
 	if binary == "" && hasPreset {
 		binary = preset.Binary
+		if cfg.Agent == core.AgentOpenCode {
+			binary = openCodeBinary()
+		}
 	}
 	if binary == "" {
 		binary = string(cfg.Agent)

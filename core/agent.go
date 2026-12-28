@@ -12,15 +12,16 @@ import "strings"
 type AgentKind string
 
 const (
-	AgentShell  AgentKind = "shell"
-	AgentClaude AgentKind = "claude" // Claude Code
-	AgentCodex  AgentKind = "codex"  // OpenAI Codex CLI
-	AgentAgy    AgentKind = "agy"    // Antigravity CLI
-	AgentPi     AgentKind = "pi"     // pi coding agent
-	AgentOmp    AgentKind = "omp"    // oh-my-pi / omp
+	AgentShell    AgentKind = "shell"
+	AgentClaude   AgentKind = "claude" // Claude Code
+	AgentCodex    AgentKind = "codex"  // OpenAI Codex CLI
+	AgentAgy      AgentKind = "agy"    // Antigravity CLI
+	AgentPi       AgentKind = "pi"     // pi coding agent
+	AgentOpenCode AgentKind = "opencode"
+	AgentOmp      AgentKind = "omp" // oh-my-pi / omp
 )
 
-// AllAgents returns all 5 supported coding CLI agents in canonical display order.
+// AllAgents returns all supported coding CLI agents in canonical display order.
 func AllAgents() []AgentKind {
 	return []AgentKind{
 		AgentClaude,
@@ -28,6 +29,7 @@ func AllAgents() []AgentKind {
 		AgentAgy,
 		AgentPi,
 		AgentOmp,
+		AgentOpenCode,
 	}
 }
 
@@ -42,6 +44,8 @@ func ParseAgentKind(raw string) (AgentKind, bool) {
 		return AgentAgy, true
 	case "pi", "pi-agent":
 		return AgentPi, true
+	case "opencode":
+		return AgentOpenCode, true
 	case "omp", "oh-my-pi":
 		return AgentOmp, true
 	default:
@@ -52,7 +56,7 @@ func ParseAgentKind(raw string) (AgentKind, bool) {
 // Valid reports whether a is a supported session kind.
 func (a AgentKind) Valid() bool {
 	switch a {
-	case AgentShell, AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp:
+	case AgentShell, AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp, AgentOpenCode:
 		return true
 	default:
 		return false
@@ -72,6 +76,8 @@ func (a AgentKind) DisplayName() string {
 		return "Antigravity"
 	case AgentPi:
 		return "pi"
+	case AgentOpenCode:
+		return "OpenCode"
 	case AgentOmp:
 		return "omp"
 	default:
@@ -93,6 +99,8 @@ func (a AgentKind) ShortLabel() string {
 		return "AGY"
 	case AgentPi:
 		return "pi"
+	case AgentOpenCode:
+		return "OpenCode"
 	case AgentOmp:
 		return "omp"
 	default:
@@ -102,20 +110,7 @@ func (a AgentKind) ShortLabel() string {
 
 // Command returns the default executable name for spawning this CLI agent.
 func (a AgentKind) Command() string {
-	switch a {
-	case AgentClaude:
-		return "claude"
-	case AgentCodex:
-		return "codex"
-	case AgentAgy:
-		return "agy"
-	case AgentPi:
-		return "pi"
-	case AgentOmp:
-		return "omp"
-	default:
-		return string(a)
-	}
+	return string(a)
 }
 
 // HasChat reports whether this agent produces a structured chat transcript.
@@ -129,6 +124,8 @@ func (a AgentKind) PermissionModes() []string {
 	switch a {
 	case AgentClaude, AgentCodex, AgentOmp:
 		return []string{PermissionAsk, PermissionAuto, PermissionBypass}
+	case AgentOpenCode:
+		return []string{PermissionAsk, PermissionBypass}
 	case AgentAgy:
 		return []string{PermissionAuto, PermissionBypass}
 	default:

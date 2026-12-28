@@ -641,7 +641,7 @@ func (p Palette) StatusColor(status core.AgentStatus) gfx.Color {
 }
 
 // AgentBadgeColors returns subtle low-chroma pill colors (bg, fg, border) for
-// each of the 5 coding CLI agents while preserving the quiet neutral aesthetic.
+// each of the coding CLI agents while preserving the quiet neutral aesthetic.
 func (p Palette) AgentBadgeColors(agent core.AgentKind) (bg, fg, border gfx.Color) {
 	var tint gfx.Color
 	switch agent {
@@ -653,6 +653,8 @@ func (p Palette) AgentBadgeColors(agent core.AgentKind) (bg, fg, border gfx.Colo
 		tint = p.Code.Keyword // muted blue-violet
 	case core.AgentPi:
 		tint = p.Code.Number // muted amber
+	case core.AgentOpenCode:
+		tint = p.Foreground
 	case core.AgentOmp:
 		tint = p.DiffDelFg // muted rose-umber
 	default:

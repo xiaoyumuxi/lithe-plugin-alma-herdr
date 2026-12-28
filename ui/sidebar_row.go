@@ -189,9 +189,9 @@ func (a *App) renderRowPermission(p theme.Palette, s core.Session, row ui.Box) b
 	mode := s.EffectivePermissionMode()
 	open := a.rowPermOpen && a.rowPermID == s.ID
 	ui.Key("perm-row-" + s.ID)
-	b := ui.ButtonBase(s.DisplayTitle()+": "+permLabel(mode)).Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
+	b := ui.ButtonBase(s.DisplayTitle()+": "+permLabel(s.Agent, mode)).Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
 		Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.06)))
-	a.tipOn(b, permTip(mode))
+	a.tipOn(b, permTip(s.Agent, mode))
 	if open {
 		b.Background(p.Foreground.WithAlpha(.06))
 	}
@@ -357,7 +357,7 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 		mode := s.EffectivePermissionMode()
 		m.Sub(i18n.T("herdr.permission.title", "Permission mode"), func(m *ui.MenuItems) {
 			for _, to := range s.Agent.PermissionModes() {
-				if m.Item(permLabel(to)).Icon(permIcon(to)).Checked(to == mode).Disabled(permissionBusy(s)).Clicked() && to != mode {
+				if m.Item(permLabel(s.Agent, to)).Icon(permIcon(to)).Checked(to == mode).Disabled(permissionBusy(s)).Clicked() && to != mode {
 					a.setPermission(s.ID, to)
 				}
 			}
