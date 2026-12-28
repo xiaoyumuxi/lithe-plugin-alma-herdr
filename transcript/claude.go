@@ -37,7 +37,7 @@ func (c *ClaudeParser) Agent() core.AgentKind { return core.AgentClaude }
 // ParseLines parses Claude Code JSONL records into normalized core.ChatItems.
 func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 	acc := newParseAccum(state)
-	usage := usageState(state)
+	usage := acc.usage
 	sidechainOK := state != nil && state.Sidechain
 
 	eachLine(buf, func(line []byte, pos int) {
@@ -151,8 +151,6 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 						Time: when,
 						Text: text,
 					})
-					usage.reply = acc.out[len(acc.out)-1]
-					usage.publish(acc)
 				}
 			case typ == "assistant" && btype == "thinking":
 				if text := trimSpace(strField(b, "thinking")); text != "" {
@@ -207,17 +205,10 @@ func (c *ClaudeParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem
 
 		if len(userTexts) > 0 || len(userImages) > 0 {
 			raw := strings.Join(userTexts, "\n")
-			items := userItems(uuid, when, raw, userImages)
-			for _, item := range items {
-				if item.Kind == core.ItemUser {
-					usage.user(state, pos, len(acc.out))
-				}
-			}
-			acc.push(items...)
+			acc.pushUser(state, pos, userItems(uuid, when, raw, userImages)...)
 		}
 	})
 
-	usage.publish(acc)
 	return acc.finish()
 }
 

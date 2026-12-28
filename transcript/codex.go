@@ -34,7 +34,7 @@ func (c *CodexParser) Agent() core.AgentKind { return core.AgentCodex }
 // `compacted`) into normalized core.ChatItems.
 func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem {
 	acc := newParseAccum(state)
-	usage := usageState(state)
+	usage := acc.usage
 
 	eachLine(buf, func(line []byte, pos int) {
 		if !bytes.Contains(line, []byte(`"response_item"`)) &&
@@ -76,6 +76,7 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 		if etype == "event_msg" {
 			switch strField(pl, "type") {
 			case "task_started":
+				usage.publish(acc)
 				usage.begin()
 			case "token_count":
 				usage.codex(asMap(pl["info"]))
@@ -127,10 +128,7 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 				}
 				images := codexImages(blocks)
 				if item, ok := userItem(lineItemID(), when, text, images); ok {
-					if item.Kind == core.ItemUser {
-						usage.user(state, pos, len(acc.out))
-					}
-					acc.push(item)
+					acc.pushUser(state, pos, item)
 				}
 			case "assistant":
 				cleaned := trimSpace(stripCodexCitations(text))
@@ -142,7 +140,6 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 						Text:            cleaned,
 						MemoryCitations: codexMemoryCitations(text),
 					})
-					usage.reply = acc.out[len(acc.out)-1]
 				}
 			}
 		case "reasoning":
@@ -190,7 +187,6 @@ func (c *CodexParser) ParseLines(buf []byte, state *ParseState) []core.ChatItem 
 		}
 	})
 
-	usage.publish(acc)
 	return acc.finish()
 }
 

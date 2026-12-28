@@ -128,9 +128,9 @@ func endTurns(blocks []chatBlock, working bool) {
 			}
 			if usage := blocks[reply].items[0].Usage; usage != nil {
 				end.usage = *usage
-				if end.usage.DurationMS == 0 {
-					end.usage.DurationMS = int(end.worked.Milliseconds())
-				}
+			}
+			if end.usage.DurationMS == 0 {
+				end.usage.DurationMS = int(end.worked.Milliseconds())
 			}
 			blocks[reply].end = end
 		}

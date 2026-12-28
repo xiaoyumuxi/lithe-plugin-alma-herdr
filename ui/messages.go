@@ -253,14 +253,6 @@ func (a *App) renderTurnEnd(p theme.Palette, ps *paneState, sess core.Session, b
 	if ps.unfolded("memory:"+b.key(), false) {
 		ui.Wrap(b.items[0].MemoryCitations).FillWidth().FontSize(theme.FontMeta).LineHeight(17).Color(p.MutedForeground).Background(p.Muted).Radius(theme.RadiusRow).Pad(8)
 	}
-	if end.usage == (core.TurnUsage{}) && end.worked >= 10*time.Second {
-		ui.Row().FillWidth().Items(ui.Center).Gap(9.75).PadTop(6.5).Children(func() {
-			ui.Container().Grow(1).Height(.5).Background(p.Border)
-			ui.Text(i18n.T("chat.workedFor", "Worked for {{duration}}", "duration", core.FormatStepDuration(end.worked))).
-				FontSize(11.375).Color(p.MutedForeground).Shrink(0)
-			ui.Container().Grow(1).Height(.5).Background(p.Border)
-		})
-	}
 }
 
 func renderDiffStat(p theme.Palette, add, del int) {

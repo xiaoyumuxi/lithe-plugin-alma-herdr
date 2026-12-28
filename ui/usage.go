@@ -42,7 +42,7 @@ func usageDuration(ms int) string {
 }
 
 func turnRate(u core.TurnUsage) string {
-	if u.DurationMS <= 0 || u.Output <= 0 {
+	if u.DurationMS <= 0 || u.Output <= 0 || u.MissingOutput {
 		return ""
 	}
 	return fmt.Sprintf("%.1f", float64(u.Output)*1000/float64(u.DurationMS))
@@ -55,7 +55,9 @@ func usageSummary(u core.TurnUsage) string {
 	}
 	if rate := turnRate(u); rate != "" {
 		parts = append(parts, rate+" tok/s")
-	} else if total := u.Input + u.Output; total > 0 {
+	} else if u.MissingOutput && u.Input > 0 && u.DurationMS == 0 {
+		parts = append(parts, thousands(u.Input)+" "+i18n.T("chat.messageMenu.inputTokens", "Input tokens"))
+	} else if total := u.Input + u.Output; total > 0 && !u.MissingOutput {
 		parts = append(parts, thousands(total)+" tokens")
 	}
 	return strings.Join(parts, " · ")
@@ -68,7 +70,9 @@ func usageRows(u core.TurnUsage) [][2]string {
 	}
 	if u.Input+u.Output > 0 {
 		add(i18n.T("chat.messageMenu.inputTokens", "Input tokens"), thousands(u.Input))
-		add(i18n.T("chat.messageMenu.outputTokens", "Output tokens"), thousands(u.Output))
+		if !u.MissingOutput {
+			add(i18n.T("chat.messageMenu.outputTokens", "Output tokens"), thousands(u.Output))
+		}
 		if u.HasCacheRead {
 			add(i18n.T("chat.messageMenu.cacheRead", "Cache read"), thousands(u.CacheRead))
 			if u.Input > 0 {
@@ -78,7 +82,9 @@ func usageRows(u core.TurnUsage) [][2]string {
 		if u.HasCacheWrite {
 			add(i18n.T("chat.messageMenu.cacheWrite", "Cache write"), thousands(u.CacheWrite))
 		}
-		add(i18n.T("chat.messageMenu.totalTokens", "Total tokens"), thousands(u.Input+u.Output))
+		if !u.MissingOutput {
+			add(i18n.T("chat.messageMenu.totalTokens", "Total tokens"), thousands(u.Input+u.Output))
+		}
 	}
 	if u.FirstTokenMS > 0 {
 		add(i18n.T("chat.messageMenu.timeToFirstToken", "Time to first token"), usageDuration(u.FirstTokenMS))

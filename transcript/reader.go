@@ -225,7 +225,7 @@ func (r *Reader) readBefore(end int64, want int, tail *turnUsage) (*Page, error)
 			Tools:     map[string]*core.ChatItem{},
 		}
 		items := r.parser.ParseLines(buf, state)
-		if start > 0 && (r.Agent() == core.AgentClaude || r.Agent() == core.AgentCodex) {
+		if start > 0 && r.Agent().HasChat() {
 			if first := state.firstTurn; first != nil && len(items)-first.index >= want {
 				start += int64(first.offset)
 				items = items[first.index:]
@@ -574,6 +574,7 @@ func eachLineReverse(buf []byte, fn func(line []byte) bool) {
 // parseAccum collects parsed items in one pass and handles tool-call pairing
 // across incremental reads.
 type parseAccum struct {
+	usage   *turnUsage
 	out     []*core.ChatItem
 	local   map[string]*core.ChatItem
 	emitted map[string]bool
@@ -586,6 +587,7 @@ func newParseAccum(state *ParseState) *parseAccum {
 		tools = state.Tools
 	}
 	return &parseAccum{
+		usage:   usageState(state),
 		local:   map[string]*core.ChatItem{},
 		emitted: map[string]bool{},
 		tools:   tools,
@@ -598,6 +600,7 @@ func (a *parseAccum) push(items ...core.ChatItem) {
 		a.out = append(a.out, &cp)
 		if cp.Kind == core.ItemAssistant {
 			a.emitted[cp.ID] = true
+			a.usage.reply = &cp
 		}
 	}
 }
@@ -631,6 +634,7 @@ func (a *parseAccum) findTool(callID string) *core.ChatItem {
 }
 
 func (a *parseAccum) finish() []core.ChatItem {
+	a.usage.publish(a)
 	if a.tools != nil {
 		for k, v := range a.local {
 			a.tools[k] = v

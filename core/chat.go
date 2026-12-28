@@ -65,6 +65,7 @@ type ToolCall struct {
 type TurnUsage struct {
 	Input         int  `json:"input"`
 	Output        int  `json:"output"`
+	MissingOutput bool `json:"missing_output,omitempty"`
 	CacheRead     int  `json:"cache_read"`
 	CacheWrite    int  `json:"cache_write"`
 	HasCacheRead  bool `json:"has_cache_read,omitempty"`
