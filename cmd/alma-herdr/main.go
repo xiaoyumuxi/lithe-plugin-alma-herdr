@@ -1,5 +1,5 @@
 // Command alma-herdr launches the Alma Herdr-style Viva desktop UI for coding
-// CLI agents (claude, codex, agy, pi, omp).
+// CLI agents (claude, codex, agy, pi, omp, opencode).
 package main
 
 import (

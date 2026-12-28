@@ -69,7 +69,7 @@ func TestATipOfARowIsOneLineUnderIt(t *testing.T) {
 	// The marks in a row say what they are, and a press puts a tip away.
 	shield := rowBounds(t, sess, title+": Auto mode")
 	rest(t, sess, shield.X+shield.Width/2, shield.Y+shield.Height/2)
-	if want := permTip(core.PermissionAuto); a.tip.text != want {
+	if want := permTip(core.AgentClaude, core.PermissionAuto); a.tip.text != want {
 		t.Fatalf("tip of the shield = %q, want %q", a.tip.text, want)
 	}
 	if err := sess.Click(row.X+40, row.Y+row.Height/2); err != nil {

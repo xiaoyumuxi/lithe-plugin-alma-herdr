@@ -503,7 +503,7 @@ func (a *App) renderEmptyMain(p theme.Palette) {
 			FontSize(theme.FontProse).
 			Weight(gfx.WeightMedium).
 			Color(p.Foreground)
-		ui.Text(i18n.T("lithe.empty.hint", "Start one with Claude, Codex, Antigravity, pi or omp from the list.")).
+		ui.Text(i18n.T("lithe.empty.hint", "Start one with Claude, Codex, Antigravity, pi, omp or OpenCode from the list.")).
 			FontSize(theme.FontBody).
 			Color(p.MutedForeground)
 		a.renderNotice(p, 0)

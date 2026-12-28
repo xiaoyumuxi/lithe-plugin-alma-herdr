@@ -8,10 +8,10 @@ import (
 	"alma-herdr/core"
 )
 
-func TestLaunchPresetsAllFiveAgents(t *testing.T) {
+func TestLaunchPresetsAllAgents(t *testing.T) {
 	agents := SupportedAgents()
-	if len(agents) != 5 {
-		t.Fatalf("SupportedAgents() len = %d, want 5", len(agents))
+	if len(agents) != 6 {
+		t.Fatalf("SupportedAgents() len = %d, want 6", len(agents))
 	}
 
 	falseVal := false
@@ -20,6 +20,17 @@ func TestLaunchPresetsAllFiveAgents(t *testing.T) {
 		wantBin  string
 		wantArgs []string
 	}{
+		{
+			cfg: LaunchConfig{
+				Agent:           core.AgentOpenCode,
+				Binary:          "custom-oc",
+				PermissionMode:  core.PermissionBypass,
+				ResumeSessionID: "ses_1",
+				InheritEnv:      &falseVal,
+			},
+			wantBin:  "custom-oc",
+			wantArgs: []string{"--log-level", "warn", "--session", "ses_1", "--auto"},
+		},
 		{
 			cfg: LaunchConfig{
 				Agent:           core.AgentClaude,

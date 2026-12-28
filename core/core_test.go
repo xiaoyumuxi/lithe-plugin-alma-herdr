@@ -6,10 +6,10 @@ import (
 
 func TestAgentKinds(t *testing.T) {
 	all := AllAgents()
-	if len(all) != 5 {
-		t.Fatalf("expected 5 agents, got %d", len(all))
+	if len(all) != 6 {
+		t.Fatalf("expected 6 agents, got %d", len(all))
 	}
-	want := []AgentKind{AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp}
+	want := []AgentKind{AgentClaude, AgentCodex, AgentAgy, AgentPi, AgentOmp, AgentOpenCode}
 	for i, a := range want {
 		if all[i] != a {
 			t.Errorf("AllAgents()[%d] = %q, want %q", i, all[i], a)
@@ -34,6 +34,7 @@ func TestAgentKinds(t *testing.T) {
 		"pi":          AgentPi,
 		"oh-my-pi":    AgentOmp,
 		"omp":         AgentOmp,
+		"OpenCode":    AgentOpenCode,
 	}
 	for in, exp := range cases {
 		got, ok := ParseAgentKind(in)

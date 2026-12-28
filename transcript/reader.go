@@ -17,9 +17,9 @@ const (
 	readHeadMax  = 4 * mb
 )
 
-// Page is one slice of parsed transcript items with its exact byte range in the
-// underlying JSONL file.
+// Page identifies a byte range in JSONL or an item range in an OpenCode snapshot.
 type Page struct {
+	Replace bool            `json:"replace,omitempty"` // an in-place update replaces the loaded range
 	Items   []core.ChatItem `json:"items"`
 	Start   int64           `json:"start"`
 	End     int64           `json:"end"`
@@ -37,6 +37,8 @@ func WithSidechain(on bool) OpenOption {
 // Reader provides incremental offset-based tailing, LoadOlder backwards paging,
 // settings extraction, and queue inspection for any supported agent transcript.
 type Reader struct {
+	source       Source
+	oc           *openCodeReader
 	turn         turnUsage
 	parser       Parser
 	path         string
@@ -47,12 +49,17 @@ type Reader struct {
 }
 
 // NewReader constructs a Reader bound to parser and path.
-func NewReader(parser Parser, path string, opts ...OpenOption) *Reader {
+func NewReader(source Source, path string, opts ...OpenOption) *Reader {
+	parser, _ := source.(Parser)
 	r := &Reader{
+		source:       source,
 		parser:       parser,
 		path:         path,
 		oldestOffset: -1,
 		tools:        map[string]*core.ChatItem{},
+	}
+	if _, ok := source.(openCodeSource); ok {
+		r.oc = &openCodeReader{}
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -66,18 +73,21 @@ func NewReader(parser Parser, path string, opts ...OpenOption) *Reader {
 func (r *Reader) Path() string { return r.path }
 
 // Agent returns the agent kind handled by this Reader.
-func (r *Reader) Agent() core.AgentKind { return r.parser.Agent() }
+func (r *Reader) Agent() core.AgentKind { return r.source.Agent() }
 
-// Offset returns the current incremental tail byte offset.
+// Offset returns the JSONL byte offset or the OpenCode snapshot revision.
 func (r *Reader) Offset() int64 { return r.offset }
 
-// OldestOffset returns the byte offset of the earliest loaded page (for LoadOlder).
+// OldestOffset returns the start of the earliest loaded page (for LoadOlder).
 func (r *Reader) OldestOffset() int64 { return r.oldestOffset }
 
 // ReadInitial loads the latest `want` items from the end of the file, setting
 // both the tail cursor (Offset) and paging cursor (OldestOffset), and caching
 // any open tool calls so subsequent Tail() calls pair their results.
 func (r *Reader) ReadInitial(want int) (*Page, error) {
+	if r.oc != nil {
+		return r.refreshOpenCode(want, true)
+	}
 	var turn turnUsage
 	page, err := r.readBefore(-1, want, &turn)
 	if err != nil {
@@ -99,6 +109,9 @@ func (r *Reader) ReadInitial(want int) (*Page, error) {
 // Tail reads any complete lines appended since the last Tail/ReadInitial call,
 // advancing Offset and pairing tool results with earlier pending tool calls.
 func (r *Reader) Tail() (*Page, error) {
+	if r.oc != nil {
+		return r.refreshOpenCode(0, false)
+	}
 	items, next, err := r.ReadFrom(r.offset)
 	if err != nil {
 		return nil, err
@@ -139,6 +152,13 @@ func (r *Reader) LoadOlder(want int) (*Page, error) {
 // pairing state and returns the new items and next byte offset. If the file
 // shrank below offset (truncation/rotation), reading restarts from 0.
 func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
+	if r.oc != nil {
+		page, err := r.ReadSince(offset, 0, 0)
+		if err != nil || page == nil {
+			return nil, offset, err
+		}
+		return page.Items, page.End, nil
+	}
 	f, err := os.Open(r.path)
 	if err != nil {
 		return nil, 0, err
@@ -181,6 +201,13 @@ func (r *Reader) ReadFrom(offset int64) ([]core.ChatItem, int64, error) {
 // before `end` (`end < 0` means EOF). Chunk sizes grow geometrically until
 // `want` items are collected or byte 0 is reached.
 func (r *Reader) ReadBefore(end int64, want int) (*Page, error) {
+	if r.oc != nil {
+		h, err := r.openCodeHistory()
+		if err != nil {
+			return nil, err
+		}
+		return h.before(end, want), nil
+	}
 	return r.readBefore(end, want, nil)
 }
 
@@ -255,6 +282,17 @@ func (r *Reader) readBefore(end int64, want int, tail *turnUsage) (*Page, error)
 // line boundary), seeding open tool calls from before `since`. Returns (nil, nil)
 // if `since` is invalid or if the delta exceeds maxItems or maxBytes.
 func (r *Reader) ReadSince(since int64, maxItems int, maxBytes int64) (*Page, error) {
+	if r.oc != nil {
+		h, err := r.openCodeHistory()
+		if err != nil {
+			return nil, err
+		}
+		end := int64(len(h.items))
+		if since < 0 || since > end || maxItems > 0 && end-since > int64(maxItems) {
+			return nil, nil
+		}
+		return &Page{Items: h.items[since:], Start: since, End: end, HasMore: since > 0}, nil
+	}
 	if since < 0 {
 		return nil, nil
 	}
@@ -329,6 +367,13 @@ func (r *Reader) ReadHead(want int) ([]core.ChatItem, error) {
 	if want <= 0 {
 		want = 10
 	}
+	if r.oc != nil {
+		h, err := r.openCodeHistory()
+		if err != nil {
+			return nil, err
+		}
+		return h.items[:min(want, len(h.items))], nil
+	}
 	f, err := os.Open(r.path)
 	if err != nil {
 		return nil, err
@@ -368,6 +413,13 @@ func (r *Reader) ReadHead(want int) ([]core.ChatItem, error) {
 // Settings extracts the latest model, effort, cwd, git branch, permission mode,
 // and context token count from the transcript.
 func (r *Reader) Settings() (core.AgentSettings, error) {
+	if r.oc != nil {
+		h, err := r.openCodeHistory()
+		if err != nil {
+			return core.AgentSettings{}, err
+		}
+		return h.settings, nil
+	}
 	return r.settings(settingsTail)
 }
 
@@ -376,6 +428,9 @@ func (r *Reader) Settings() (core.AgentSettings, error) {
 // model the conversation uses. agy and omp write the model and the title once,
 // when they change, which can be far from the end.
 func (r *Reader) Brief() (core.AgentSettings, error) {
+	if r.oc != nil {
+		return core.AgentSettings{}, nil
+	} // discovery already read title and cwd
 	if agent := r.Agent(); agent == core.AgentAgy || agent == core.AgentOmp {
 		return r.Settings()
 	}
@@ -404,6 +459,9 @@ func (r *Reader) settings(tail int64) (core.AgentSettings, error) {
 
 // PendingQueue returns messages queued in the transcript (supported by Claude).
 func (r *Reader) PendingQueue() ([]core.QueuedMessage, error) {
+	if r.oc != nil {
+		return nil, nil
+	}
 	tailBuf, err := readTail(r.path, queueTail)
 	if err != nil {
 		return nil, err

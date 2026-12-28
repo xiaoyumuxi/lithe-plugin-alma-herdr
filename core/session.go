@@ -192,6 +192,9 @@ func (s Session) EffectivePermissionMode() string {
 	if mode == "" {
 		mode = s.Settings.PermissionMode
 	}
+	if mode == "" && s.Agent == AgentOpenCode {
+		return PermissionAsk
+	}
 	return NormalizePermissionMode(mode)
 }
 

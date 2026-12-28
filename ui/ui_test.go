@@ -70,7 +70,7 @@ func TestTheThemeIsChosenInTheEditorsBar(t *testing.T) {
 	}
 }
 
-func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
+func TestAllAgentsPresentAndSelectable(t *testing.T) {
 	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
 
 	cases := []struct {
@@ -83,6 +83,7 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 		{core.AgentCodex, "Settings store in Go", "feat/settings-go"},
 		{core.AgentPi, "Faster snapshot diff", "perf/diff-alloc"},
 		{core.AgentOmp, "Hosts list refactor", "refactor/hosts"},
+		{core.AgentOpenCode, "Request retries", "retry"},
 	}
 
 	for _, tc := range cases {
@@ -366,7 +367,7 @@ func hasHit(sess *headless.Session, label string) bool {
 	return ok
 }
 
-func TestTerminalViewToggleAndNewSessionLauncherAll5CLIs(t *testing.T) {
+func TestTerminalViewToggleAndNewSessionLauncherAllCLIs(t *testing.T) {
 	app, sess := openTestSession(t, Options{Mode: theme.ModeSoftDark})
 
 	// Switch to Terminal view via header segmented toggle.

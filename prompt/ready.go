@@ -17,6 +17,10 @@ func ComposerReady(agent core.AgentKind, screen string) bool {
 	if ParsePromptForAgent(agent, screen) != nil || ScreenDialog(screen) {
 		return false
 	}
+	if agent == core.AgentOpenCode {
+		_, ok := openCodeComposer(blankHcNotes(strings.Split(StripAnsi(screen), "\n")))
+		return ok
+	}
 	if InputBoxShows(screen) {
 		return true
 	}
@@ -25,6 +29,32 @@ func ComposerReady(agent core.AgentKind, screen string) bool {
 		return true
 	}
 	return agent == core.AgentOmp && ompComposerRow(lines)
+}
+
+// OpenCode frames both user messages and the composer with a heavy left rail.
+// Only the composer ends in the model row, lower edge and idle key hints.
+func openCodeComposer(lines []string) (string, bool) {
+	for i := len(lines) - 2; i >= 4; i-- {
+		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "╹▀▀") {
+			continue
+		}
+		footer := strings.ToLower(lines[i+1])
+		if !strings.Contains(footer, "ctrl+p commands") || strings.Contains(footer, "interrupt") {
+			return "", false
+		}
+		if !strings.Contains(lines[i-1], " · ") || strings.TrimSpace(lines[i-2]) != "┃" {
+			return "", false
+		}
+		start := i - 3
+		for start >= 0 && strings.HasPrefix(strings.TrimSpace(lines[start]), "┃") {
+			start--
+		}
+		if start+1 >= i-3 {
+			return "", false
+		}
+		return bare(strings.Join(lines[start+1:i-2], "")), true
+	}
+	return "", false
 }
 
 // "GPT-6.3 Astra low · ~/Dev/demo", on Windows "~\Dev\demo" or "D:\demo"

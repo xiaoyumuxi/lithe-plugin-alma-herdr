@@ -84,7 +84,7 @@ func TestPermissionLabels(t *testing.T) {
 		core.PermissionAsk: "Ask every time", core.PermissionAuto: "Auto mode", core.PermissionBypass: "Full access",
 		"plan": "Plan", "": "Permission mode",
 	} {
-		if got := permLabel(mode); got != want {
+		if got := permLabel(core.AgentClaude, mode); got != want {
 			t.Errorf("permLabel(%q) = %q, want %q", mode, got, want)
 		}
 	}

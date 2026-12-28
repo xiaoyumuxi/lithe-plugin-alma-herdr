@@ -74,7 +74,7 @@ type TurnUsage struct {
 	FirstTokenMS  int  `json:"first_token_ms,omitempty"`
 }
 
-// ChatItem is one normalized entry in a session's chat stream across all 5 agents.
+// ChatItem is one normalized entry in a session's chat stream across all agents.
 type ChatItem struct {
 	Usage           *TurnUsage   `json:"usage,omitempty"`
 	MemoryCitations string       `json:"memory_citations,omitempty"`
@@ -139,7 +139,7 @@ type AgentSettings struct {
 	Title          string            `json:"title,omitempty"` // the CLI's own name for the conversation
 
 	// TurnOpenedAt is when a turn began whose end the transcript does not have.
-	// Codex alone logs both. A CLI that was killed leaves its turn open for good.
+	// Codex and OpenCode log both. A CLI that was killed leaves its turn open for good.
 	TurnOpenedAt time.Time `json:"turn_opened_at,omitzero"`
 }
 
