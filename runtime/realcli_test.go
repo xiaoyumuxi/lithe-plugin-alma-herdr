@@ -198,7 +198,9 @@ func TestConversationWithInstalledCLI(t *testing.T) {
 					now, _ := b.Session(sess.ID)
 					if p := now.PendingPrompt; p != nil && fmt.Sprint(p.Options) != asked {
 						asked = fmt.Sprint(p.Options)
-						yes := slices.IndexFunc(p.Options, func(o core.PromptOption) bool { return strings.HasPrefix(o.Label, "Yes") || strings.HasPrefix(o.Label, "Trust") })
+						yes := slices.IndexFunc(p.Options, func(o core.PromptOption) bool {
+							return strings.HasPrefix(o.Label, "Yes") || strings.HasPrefix(o.Label, "Trust")
+						})
 						if err := b.AnswerPrompt(ctx, sess.ID, core.PromptAnswer{OptionIndex: yes}); err != nil {
 							t.Fatalf("answer %+v: %v", p.Options, err)
 						}
