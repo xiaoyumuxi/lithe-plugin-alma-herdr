@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -112,6 +113,9 @@ func cliHome(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// Codex leaves an app server and its updater running that nobody would ever
+		// stop. They run from this folder, which no other process does.
+		_ = exec.Command("pkill", "-f", dir).Run()
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 			if err := os.RemoveAll(dir); err == nil || time.Now().After(end) {
 				if err != nil {

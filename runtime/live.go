@@ -76,6 +76,14 @@ type liveState struct {
 	actedAt    time.Time // last message or answer sent; zero once the CLI showed it works
 	settledAt  time.Time // the CLI stopped working at; zero while it works
 	unanswered bool      // it stopped on a message without writing a reply
+	ending     bool      // the CLI is being ended, as nobody needs it now
+	endAgainAt time.Time // when to try that again after it failed
+	usedAt     time.Time // the CLI was last given something, or seen at work
+	typedAt    time.Time // when text was typed into the terminal that is not sent
+	looking    bool      // it is being found out whether an idle CLI can sleep
+	lookAt     time.Time // not before this
+	kept       bool      // it was found to have work of its own
+	elsewhere  bool      // another window has the terminal as well and sees to it
 }
 
 // replyGrace is how long a reply may take to reach the transcript after the
@@ -639,6 +647,8 @@ func (b *LiveBackend) launch(ctx context.Context, id string, base core.LaunchSpe
 	defer b.mu.Unlock()
 	st.clearStreamRetry()
 	st.driver = driver
+	b.dropChoice(st) // the CLI has it now
+	st.live.typedAt, st.live.lookAt, st.live.kept, st.live.elsewhere = time.Time{}, time.Time{}, false, false
 	st.live.launchedAt = started
 	st.live.delivered = false
 	st.live.readySince = time.Time{}
@@ -783,6 +793,7 @@ func (b *LiveBackend) enqueue(st *sessionState, text string) {
 	})
 	st.session.Suggestion = ""
 	st.session.LastActive = now
+	st.live.usedAt, st.live.kept = now, false
 	if st.session.TurnTitle == "" {
 		st.session.TurnTitle = core.TruncateMiddle(squeeze(text), 72)
 	}
@@ -792,7 +803,7 @@ func (b *LiveBackend) enqueue(st *sessionState, text string) {
 func (b *LiveBackend) deliver(id string) {
 	b.mu.Lock()
 	st, ok := b.sessions[id]
-	if !ok || st.driver == nil || !st.driver.Alive() || st.live.delivering || len(st.live.outbox) == 0 {
+	if !ok || st.driver == nil || !st.driver.Alive() || st.live.ending || st.live.delivering || len(st.live.outbox) == 0 {
 		b.mu.Unlock()
 		return
 	}
@@ -1123,7 +1134,7 @@ func (b *LiveBackend) record(ctx context.Context, sessionID string, set func(cor
 		return nil, nil, ErrRunningElsewhere
 	}
 	driver := st.driver
-	if driver != nil && !driver.Alive() {
+	if driver != nil && (!driver.Alive() || st.live.ending) {
 		driver = nil
 	}
 	// Another model is a way past the limit of this one.
@@ -1140,6 +1151,9 @@ func (b *LiveBackend) record(ctx context.Context, sessionID string, set func(cor
 	choice.at = time.Now()
 	st.live.choice = choice
 	st.showChoice()
+	if driver == nil {
+		b.keepChoice(st)
+	}
 	b.mu.Unlock()
 	b.emit(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
 	return st, driver, nil

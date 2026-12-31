@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -86,6 +87,11 @@ type LiveBackend struct {
 	resumesAt    time.Time // the change of the folder refreshResumes saw last; guarded by scanMu
 	manualResume bool      // conversations do not go on by themselves
 
+	sleepAfter atomic.Int64 // how long a CLI may be idle; zero lets it run
+	window     string       // names this window in the labels of its terminals
+	sweeping   atomic.Bool
+	strayAt    map[string]time.Time // by address, when to look at a stray again; guarded by sweeping
+
 	repos    *repo.Repos
 	listedAt atomic.Int64  // when the list was last asked for, in Unix nanoseconds
 	listed   chan struct{} // it was, after a while
@@ -155,6 +161,8 @@ func New(cfg Config) *LiveBackend {
 		subs:       make(map[uint64]func(core.SnapshotEvent)),
 		now:        time.Now,
 		madeAt:     time.Now(),
+		window:     newWindow(),
+		strayAt:    make(map[string]time.Time),
 		repos:      repo.New(),
 		listed:     make(chan struct{}, 1),
 	}
@@ -212,6 +220,7 @@ func (b *LiveBackend) Close() error {
 	err := b.ptyMgr.CloseAll()
 	b.loopWG.Wait()
 	if b.held != nil {
+		b.leaveHeld()
 		b.held.Close()
 	}
 	return errors.Join(err, b.ptyMgr.CloseAll())
@@ -240,6 +249,8 @@ func (b *LiveBackend) DiscoverNow() error {
 				}
 			}
 			b.mu.Unlock()
+		} else {
+			b.sweepStrays(records)
 		}
 	}
 	opts := b.cfg.DiscoverOptions
@@ -597,6 +608,7 @@ func (b *LiveBackend) pollSession(id string) {
 	if chat {
 		b.resumeDue(id)
 		b.deliver(id)
+		b.endUnused(id)
 	}
 }
 
@@ -703,8 +715,8 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if st.driver != driver {
-		return nil // replaced by a relaunch meanwhile
+	if st.driver != driver || st.live.ending {
+		return nil // replaced by a relaunch meanwhile, or about to go
 	}
 	sess := &st.session
 	termChanged := plain != st.lastPlain || ansi != st.lastANSI
@@ -810,6 +822,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 
 	if alive && (nextStatusLine.Working || st.turnOpen()) {
 		planChanged = sess.Resume != nil
+		st.live.usedAt = now
 		b.worked(st)
 		hit = nil
 	}
@@ -1125,6 +1138,7 @@ func (b *LiveBackend) AnswerPrompt(ctx context.Context, sessionID string, answer
 	}
 	b.mu.Lock()
 	st.live.actedAt = time.Now()
+	st.live.usedAt = st.live.actedAt
 	b.mu.Unlock()
 
 	b.pollSession(sessionID)
@@ -1183,6 +1197,7 @@ func (b *LiveBackend) SendTerminalText(sessionID, text string, paste bool) error
 	if err != nil {
 		return err
 	}
+	b.used(sessionID, func(l *liveState) { l.typedAt = l.usedAt })
 	if paste {
 		return driver.SendText(text)
 	}
@@ -1196,6 +1211,11 @@ func (b *LiveBackend) SendTerminalKeys(sessionID string, keys ...string) error {
 	if err != nil {
 		return err
 	}
+	b.used(sessionID, func(l *liveState) {
+		if slices.Contains(keys, "enter") || slices.Contains(keys, "ctrl+c") {
+			l.typedAt = time.Time{} // sent, or thrown away
+		}
+	})
 	if err := driver.SendKeys(keys...); err != nil {
 		return err
 	}

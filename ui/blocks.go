@@ -23,6 +23,7 @@ type chatBlock struct {
 	end      *turnEnd        // of the turn, at its last reply
 	pictures []string        // paths of the pictures that a message mentions
 	text     string          // of a message from the user, without those attached to it
+	headed   bool            // a reply that begins with a heading, after another block of its turn
 }
 
 func (b chatBlock) key() string { return b.items[0].ID }
@@ -80,6 +81,7 @@ func chatBlocks(items []core.ChatItem, working bool) []chatBlock {
 				case core.ItemUser:
 					b.pictures, b.text = sentPictures(it)
 				case core.ItemAssistant:
+					b.headed = len(blocks) > 0 && blocks[len(blocks)-1].items[0].Kind != core.ItemUser && leadingHeading.MatchString(it.Text)
 					b.pictures = transcript.ImagePathsIn(it.Text)
 					if rendered := markdownImageDestinations(it.Text); len(rendered) > 0 {
 						kept := b.pictures[:0]

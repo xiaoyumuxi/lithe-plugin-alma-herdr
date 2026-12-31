@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -52,4 +53,39 @@ func HoldsOpen(path string) bool {
 		}
 		time.Sleep(40 * time.Millisecond)
 	}
+}
+
+// List returns every process there is. The age of one that cannot be asked, as
+// of another user's, is zero.
+func List() ([]Process, error) {
+	table, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(table)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	var all []Process
+	for err = windows.Process32First(table, &entry); err == nil; err = windows.Process32Next(table, &entry) {
+		all = append(all, Process{
+			ID: int(entry.ProcessID), Parent: int(entry.ParentProcessID), Age: age(entry.ProcessID),
+			Command: windows.UTF16ToString(entry.ExeFile[:]),
+		})
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	return all, nil
+}
+
+func age(pid uint32) time.Duration {
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(process)
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(process, &created, &exited, &kernel, &user) != nil {
+		return 0
+	}
+	return time.Since(time.Unix(0, created.Nanoseconds()))
 }

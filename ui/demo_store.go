@@ -1304,6 +1304,8 @@ func (d *DemoStore) ResumeNow(ctx context.Context, sessionID string) error {
 	return d.SendMessage(ctx, sessionID, core.ContinueText)
 }
 
+func (d *DemoStore) SetSleepAfter(time.Duration) {}
+
 func (d *DemoStore) SetAutoResume(on bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

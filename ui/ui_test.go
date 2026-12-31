@@ -39,7 +39,6 @@ func TestRenderAcrossLightDarkAndSoftDarkThemes(t *testing.T) {
 			}
 			for _, want := range []string{
 				"New chat",
-				"Workspaces",
 				"Needs you",
 				"Working",
 				"Yesterday",
@@ -140,6 +139,11 @@ func TestAllChipDoesNotMutateBackendWorkspaces(t *testing.T) {
 
 func TestWorkspaceFilterChips(t *testing.T) {
 	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
+	click(t, sess, "Filter")
+	click(t, sess, "Show workspaces above the list")
+	if !sess.HasText("Workspaces") {
+		t.Fatal("the workspaces are not over the list")
+	}
 
 	if err := sess.ClickLabel("website"); err != nil {
 		t.Fatalf("click website chip: %v", err)

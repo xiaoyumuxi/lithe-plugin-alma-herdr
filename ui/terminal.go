@@ -47,6 +47,9 @@ type termView struct {
 func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 	ps := a.pane(sess.ID)
 	snap := a.backend.Terminal(sess.ID)
+	if b, ok := a.backend.(interface{ LookAt(string) }); ok {
+		b.LookAt(sess.ID)
+	}
 	if len(snap.Cells) == 0 && len(snap.Lines) == 0 {
 		a.renderNoTerminal(p, sess)
 		return

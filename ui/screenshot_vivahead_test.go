@@ -201,6 +201,16 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 		app.pane("s-codex-settings").term.pages = -1
 	})
 
+	// The menu of the list, with the times after which an idle CLI sleeps.
+	i18n.Use(i18n.Chinese)
+	for name, mode := range map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark} {
+		capture("alma-herdr-sleep-"+name+".png", mode, func(_ *App, sess *headless.Session) {
+			click(t, sess, "更多")
+			click(t, sess, "空闲智能体自动休眠")
+		})
+	}
+	i18n.Use(i18n.English)
+
 	// The pictures of a chat, which are the two windows above.
 	pictures := []string{filepath.Join(dir, "alma-herdr-light.png"), filepath.Join(dir, "alma-herdr-dark.png")}
 
@@ -337,7 +347,35 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 			for _, folder := range []string{"billing-api", "blog", "design-tokens", "dotfiles", "home-server", "infra", "playground", "release-notes", "website"} {
 				store.workspaces = append(store.workspaces, core.Workspace{ID: folder, Label: folder, Folder: "/Users/me/code/" + folder})
 			}
-			app.workspaces = workspacePicker{open: true, focus: true}
+			app.workspaces = workspacePicker{filter: true, focus: true}
+		})
+		capture("zh-sent-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			const id = "s-omp-hosts"
+			store := app.backend.(*DemoStore)
+			store.mu.Lock()
+			store.chats[id] = []core.ChatItem{
+				{ID: "q1", Kind: core.ItemUser, Time: store.now, Text: "/review 看一下 /Users/me/code/alma/hosts/list.go 和 https://github.com/example/alma/pull/212\n空状态也要补上"},
+				{ID: "r1", Kind: core.ItemThinking, Time: store.now.Add(4 * time.Second), Text: "先读 `list.go`，再对照 PR 里的讨论。\n\n空状态应该放在列表组件里，而不是调用方。"},
+				{ID: "a1", Kind: core.ItemAssistant, Time: store.now.Add(9 * time.Second), Text: "## 结论\n\n列表已经可以复用，空状态放进了组件里。"},
+				{ID: "q2", Kind: core.ItemUser, Time: store.now.Add(time.Minute), Text: "$frontend-design"},
+				{ID: "a2", Kind: core.ItemAssistant, Time: store.now.Add(70 * time.Second), Text: "已经按设计规范调整了间距。"},
+			}
+			for i := range store.sessions {
+				store.sessions[i].SessionID = "done-" + store.sessions[i].ID
+			}
+			store.mu.Unlock()
+			for _, done := range []string{"s-claude-notes", "s-codex-deploy"} {
+				s, _ := store.Session(done)
+				app.markDone(s, true)
+			}
+			app.prefs.fold("done", false)
+			app.SelectSession(id)
+			app.pane(id).folds["think:r1"] = true
+			app.selectedWorkspace = "ws-alma"
+			if mode == theme.ModeDark {
+				app.selectedWorkspace = ""
+				app.prefs.setListStyle(false, true)
+			}
 		})
 		capture("zh-permission-"+name+".png", mode, func(app *App, _ *headless.Session) {
 			app.SelectSession("s-omp-hosts")
