@@ -115,6 +115,45 @@ func TestChatTitleWaitsForDiscovery(t *testing.T) {
 	}
 }
 
+// What changed shows with the next paint, also when that is a step of the spinner.
+func TestAChangeShowsWhileTheSpinnerTurns(t *testing.T) {
+	loading, late := true, 0
+	a := New(Options{Host: &editor{}, Notice: func() *Notice {
+		if loading {
+			return &Notice{Busy: true}
+		}
+		late++
+		return nil
+	}})
+	t.Cleanup(a.Close)
+	cfg := a.HistoryConfig(func() gfx.Rect { return gfx.Rect{Width: 280, Height: 560} })
+	cfg.Width, cfg.Height = 280, 560
+	window, err := app.NewHostedDriver(cfg, nil, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(window.Close)
+	// The first steps still build the view.
+	for range 5 {
+		due, turning := window.NextFrame()
+		if !turning {
+			t.Fatal("the spinner stands still")
+		}
+		if err := window.Tick(due); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loading = false
+	a.Refresh()
+	due, _ := window.NextFrame()
+	if err := window.Tick(due); err != nil {
+		t.Fatal(err)
+	}
+	if late == 0 {
+		t.Error("the window still shows that it is loading")
+	}
+}
+
 func TestTheViewsWorkInWindowsOfAnEditor(t *testing.T) {
 	host := &editor{}
 	a := New(Options{Host: host})

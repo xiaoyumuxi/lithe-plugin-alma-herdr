@@ -230,8 +230,8 @@ type App struct {
 	chatPage    *ui.Page // of the window the chat is in
 
 	mu    sync.Mutex
-	wakes []*app.Invalidator // one for each window the views are in
-	queue []func()           // for the painting thread, see later
+	wakes []*redraw // one for each window the views are in
+	queue []func()  // for the painting thread, see later
 	unsub func()
 }
 
@@ -295,9 +295,26 @@ func (a *App) wake() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, w := range a.wakes {
-		w.Invalidate()
+		w.ask()
 	}
 }
+
+// redraw asks one window for a paint that builds its view again. It hands the
+// window an update that does nothing, since the pinned Viva loses a bare
+// Invalidate that arrives with the next step of an animation: that step only draws
+// the spinner again. A Viva that keeps it makes this unnecessary.
+type redraw struct {
+	window app.Delivery
+	latest *app.Latest
+}
+
+func newRedraw() *redraw {
+	r := &redraw{}
+	r.latest = r.window.NewLatest()
+	return r
+}
+
+func (r *redraw) ask() { r.window.PostLatest(r.latest, func() {}) }
 
 // Close detaches backend subscriptions and writes down what is to be remembered.
 func (a *App) Close() {

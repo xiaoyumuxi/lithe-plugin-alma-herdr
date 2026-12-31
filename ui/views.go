@@ -168,15 +168,15 @@ func (n *Notice) view(p theme.Palette) {
 // window is a window with view in it. chat says that the chat may be in it, which
 // then gets the keys, the wheel and the typing.
 func (a *App) window(base app.Config, chat bool, view func()) app.Config {
-	wakes := new(app.Invalidator)
+	wakes, again := new(app.Invalidator), newRedraw()
 	a.mu.Lock()
-	a.wakes = append(a.wakes, wakes)
+	a.wakes = append(a.wakes, again)
 	a.mu.Unlock()
-	base.Invalidator = wakes
+	base.Invalidator, base.Delivery = wakes, &again.window
 	base.OnClosed = func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		a.wakes = slices.DeleteFunc(a.wakes, func(w *app.Invalidator) bool { return w == wakes })
+		a.wakes = slices.DeleteFunc(a.wakes, func(w *redraw) bool { return w == again })
 	}
 	if !chat {
 		return desktop.Configure(ui.NewPage(ui.PageConfig{View: view, Theme: &a.vivaTheme, Invalidator: wakes}), base)
