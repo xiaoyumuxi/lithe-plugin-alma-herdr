@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	uimarkdown "github.com/vivaui/viva/ui/markdown"
@@ -23,17 +24,26 @@ import (
 	"alma-herdr/transcript"
 )
 
+// One rhythm for everything a chat shows, as in Alma's chat_rhythm.go: the stack
+// of blocks owns the space between them and a block brings no margin of its own,
+// so any two neighbours stand equally far apart.
 const (
-	groupGap   = 18
-	actionSize = 23
+	blockGap    = 12 // between two blocks
+	tightGap    = 4  // between the lines of one thing: a message and its actions
+	stepGap     = 6  // between the rows of an opened run of steps
+	stepLine    = 23 // a line that opens something: steps, a thought
+	actionSize  = 23
+	headingRoom = 8 // more over a reply that begins with a heading, after another block
 )
+
+var leadingHeading = regexp.MustCompile(`^\s*#{1,6}[ \t]`)
 
 // renderBlock draws one block of the chat, which is width wide.
 func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b chatBlock, live bool, width float32, marks map[string]ui.Box) {
 	ui.Key("block-" + b.key())
 	// The gap below is the block's, so that the actions of a turn stay while the
 	// pointer crosses it.
-	zone := ui.Column().FillWidth().MinWidth(0).PadBottom(groupGap).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
+	zone := ui.Column().FillWidth().MinWidth(0).PadBottom(blockGap).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 	if first := b.items[0]; first.Kind == core.ItemUser && !first.Queued {
 		marks[first.ID] = zone
 	}
@@ -44,7 +54,7 @@ func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b c
 		case b.steps():
 			a.renderSteps(p, ps, b, live, width, cwd)
 		case it.Kind == core.ItemThinking:
-			a.renderThinking(p, ps, it, b.thoughts[0], live, live, width, cwd)
+			a.renderThought(p, ps, it, b.thoughts[0], live, width, cwd)
 		case it.Kind == core.ItemTool && it.Tool != nil && isQuestion(it.Tool):
 			a.renderQuestion(p, it.Tool)
 		case it.Kind == core.ItemTool && it.Tool != nil:
@@ -52,6 +62,9 @@ func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b c
 		case it.Kind == core.ItemUser:
 			a.renderUser(p, ps, sess, b, zone, width)
 		case it.Kind == core.ItemAssistant:
+			if b.headed {
+				zone.PadTop(headingRoom)
+			}
 			a.renderReply(p, ps, b, live, width, cwd)
 			if len(b.pictures) > 0 {
 				a.renderMentioned(p, ps, b, width)
@@ -168,7 +181,7 @@ func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, b ch
 	case it.Queued:
 		caption = i18n.T("herdr.chat.sentWhileWorking", "Sent while working")
 	}
-	ui.Column().FillWidth().Items(ui.End).PadLeft(theme.UserBubbleLeftInset).Gap(4.875).Children(func() {
+	ui.Column().FillWidth().Items(ui.End).PadLeft(theme.UserBubbleLeftInset).Gap(tightGap).Children(func() {
 		for i, im := range it.Images {
 			a.renderPicture(p, ps, it.ID+"/"+strconv.Itoa(i), im.URL, 220, width)
 		}
@@ -179,7 +192,7 @@ func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, b ch
 		}
 		if text := strings.TrimSpace(b.text); text != "" {
 			ui.Column().MaxWidthPercent(100).Shrink(1).Radius(theme.RadiusBubble).Background(p.ChatUserBg).PadSides(8.125, 11.375, 8.125, 11.375).Children(func() {
-				ui.Wrap(text).FontSize(theme.FontBody).LineHeight(20.5).Color(fg)
+				a.renderSent(p, ps, it.ID, text, width-2*11.375, fg, sessionCwd(sess))
 			})
 		}
 		if caption != "" {
@@ -189,7 +202,7 @@ func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, b ch
 			})
 		} else if it.Text != "" {
 			show := zone.StateWithin().Hovered
-			ui.Row().Height(actionSize).Items(ui.Center).MarginTop(-1.625).Children(func() {
+			ui.Row().Height(actionSize).Items(ui.Center).Children(func() {
 				renderMessageTime(p, it.Time, show)
 				a.renderCopy(p, ps, it.ID, sentText(it.Text), show)
 			})
@@ -222,7 +235,7 @@ func (a *App) renderTurnEnd(p theme.Palette, ps *paneState, sess core.Session, b
 	end := b.end
 	key := "changes:" + b.key()
 	open := ps.unfolded(key, false)
-	ui.Flow().FillWidth().Gap(3).Items(ui.Center).MarginTop(1.5).Children(func() {
+	ui.Flow().FillWidth().Gap(3).Items(ui.Center).MarginTop(tightGap).Children(func() {
 		if end.usage != (core.TurnUsage{}) {
 			ps.renderUsage(p, b.key(), end.usage)
 		}
@@ -542,7 +555,11 @@ func (a *App) renderMarkdownStyled(p theme.Palette, ps *paneState, key, text str
 		cached = markdownCache{raw: text, converted: markdownHTML(text)}
 		ps.markdownText[key] = cached
 	}
-	source := cached.converted
+	a.renderMarkdownAs(p, ps, key, cached.converted, width, cwd, style, look, files)
+}
+
+// renderMarkdownAs draws Markdown with no HTML in it, in a style of the caller's.
+func (a *App) renderMarkdownAs(p theme.Palette, ps *paneState, key, source string, width float32, cwd string, style components.MarkdownStyle, look components.MarkdownLook, files []changedFile) {
 	m := ps.markdown[key]
 	if m == nil {
 		m = newMarkdownSelection(a)
@@ -806,7 +823,7 @@ func (a *App) renderQueued(p theme.Palette, ps *paneState, sess core.Session) {
 	for _, q := range sess.Queued {
 		ids += q.ID + "\x00"
 	}
-	ui.Column().FillWidth().Items(ui.End).PadLeft(theme.UserBubbleLeftInset).Gap(4.875).PadBottom(groupGap).Children(func() {
+	ui.Column().FillWidth().Items(ui.End).PadLeft(theme.UserBubbleLeftInset).Gap(4.875).PadBottom(blockGap).Children(func() {
 		ui.Row().Items(ui.Center).Gap(3.25).Children(func() {
 			ui.Icon(iconClock).Size(9.75, 9.75).Color(p.MutedForeground)
 			ui.Text(i18n.N("herdr.chat.queued", len(sess.Queued), "Queued", "{{count}} queued")).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.MutedForeground)

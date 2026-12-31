@@ -17,7 +17,7 @@ import (
 )
 
 // prefs is what the views remember across restarts. By conversation: the text not
-// sent yet, the messages sent, whether it is pinned and until when it is put off; by
+// sent yet, the messages sent, whether it is pinned or done and until when it is put off; by
 // agent, the models picked last; and which sections of the list are folded.
 type prefs struct {
 	path string // "" keeps it in memory
@@ -41,7 +41,13 @@ type prefsData struct {
 
 	LaterAsked map[string]string `json:"laterAsked,omitempty"` // what they were asking when they were put off
 
+	Done map[string]int64 `json:"done,omitempty"` // when conversations were marked as done, in Unix milliseconds
+
+	WorkspaceChips bool `json:"workspaceChips,omitempty"` // a chip for each workspace instead of the filter
+	ByWorkspace    bool `json:"byWorkspace,omitempty"`    // sections by workspace instead of by day
+
 	ManualResume  bool   `json:"manualResume,omitempty"`  // do not go on by itself after a usage limit
+	SleepMinutes  int    `json:"sleepMinutes,omitempty"`  // idle time after which a CLI is ended; 0 is the default, -1 never
 	TranslateMode string `json:"translateMode,omitempty"` // "", "translation" or "bilingual"
 
 	Open     map[string]string `json:"open,omitempty"`     // by workspace, the conversation shown last
@@ -107,6 +113,9 @@ func (d *prefsData) fill() {
 	}
 	if d.LaterAsked == nil {
 		d.LaterAsked = map[string]string{}
+	}
+	if d.Done == nil {
+		d.Done = map[string]int64{}
 	}
 	if d.Open == nil {
 		d.Open = map[string]string{}
@@ -336,8 +345,16 @@ func (p *prefs) save() error {
 			if d.LaterAsked[key] = p.data.LaterAsked[key]; d.LaterAsked[key] == "" {
 				delete(d.LaterAsked, key)
 			}
+		case "done":
+			if d.Done[key] = p.data.Done[key]; d.Done[key] == 0 {
+				delete(d.Done, key)
+			}
+		case "list-style":
+			d.WorkspaceChips, d.ByWorkspace = p.data.WorkspaceChips, p.data.ByWorkspace
 		case "manual-resume":
 			d.ManualResume = p.data.ManualResume
+		case "sleep":
+			d.SleepMinutes = p.data.SleepMinutes
 		case "translate-mode":
 			d.TranslateMode = p.data.TranslateMode
 		case "quota-pin":
@@ -354,6 +371,7 @@ func (p *prefs) save() error {
 	}
 	now := time.Now().UnixMilli()
 	maps.DeleteFunc(d.Later, func(_ string, until int64) bool { return until <= now })
+	maps.DeleteFunc(d.Done, func(_ string, at int64) bool { return at < now-doneFor.Milliseconds() })
 	if len(d.History) > historyBoxes {
 		keys := slices.SortedFunc(maps.Keys(d.History), func(a, b string) int { return d.History[b].At.Compare(d.History[a].At) })
 		for _, key := range keys[historyBoxes:] {

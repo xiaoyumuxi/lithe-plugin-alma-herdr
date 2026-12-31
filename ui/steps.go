@@ -41,10 +41,10 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 		}
 	}
 	if len(tools) == 0 {
-		ui.Column().FillWidth().Gap(11.375).Children(func() {
+		ui.Column().FillWidth().Children(func() {
 			for i, it := range b.items {
 				last := live && i == len(b.items)-1
-				a.renderThinking(p, ps, it, b.thoughts[i], last, last, width, cwd)
+				a.renderThought(p, ps, it, b.thoughts[i], last, width, cwd)
 			}
 		})
 		return
@@ -60,12 +60,17 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 	case !live && thought:
 		summary = thoughtFor(took) + " · " + summary
 	}
+	// A run the user did not touch shows its last steps while the CLI is at it, and
+	// one line after that. A click on the line takes away what is under it, or
+	// shows all of it.
 	key := "steps:" + b.key()
-	open := ps.unfolded(key, false)
+	all := ps.unfolded(key, false)
+	_, touched := ps.folds[key]
+	open := all || live && !touched
 	over := ui.Look{}.Color(p.Foreground)
 	ink := p.MutedForeground
 	ui.Key(key)
-	head := ui.ButtonBase(summary).Self(ui.Start).MaxWidthPercent(100).MinWidth(0).Shrink(1).Gap(3.25).Items(ui.Center)
+	head := ui.ButtonBase(summary).Self(ui.Start).Height(stepLine).MaxWidthPercent(100).MinWidth(0).Shrink(1).Gap(3.25).Items(ui.Center)
 	head.Children(func() {
 		if live {
 			ui.Spinner().Size(9.75, 9.75).Shrink(0).MarginRight(1.625)
@@ -84,23 +89,22 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 	if head.Clicked() {
 		ps.fold(key, open, head)
 	}
-	from := 0
 	if !open {
-		if !live {
-			a.renderStrip(p, ps, tools, 6.5, 0, 0, 0)
-			return
-		}
+		a.renderStrip(p, ps, tools, stepGap, 0, 0, 0)
+		return
+	}
+	from := 0
+	if !all {
 		from = max(0, len(b.items)-liveTail)
 	}
-	ui.Row().FillWidth().MinWidth(0).PadSides(6, 0, 3, 5).Gap(5).Children(func() {
-		ui.Container().Width(1).FillHeight().Background(p.Border).Shrink(0)
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+	onRail(p, func() {
+		ui.Column().FillWidth().MinWidth(0).Gap(stepGap).Children(func() {
 			for i, it := range b.items[from:] {
 				i += from
 				if it.Kind == core.ItemThinking {
 					last := live && i == len(b.items)-1
 					ui.Column().FillWidth().PadX(toolPadX).Children(func() {
-						a.renderThinking(p, ps, it, b.thoughts[i], last, open || last, width-railInset-2*toolPadX, cwd)
+						a.renderThinking(p, ps, it, b.thoughts[i], last, all || last, width-railInset-2*toolPadX, cwd)
 					})
 					continue
 				}
@@ -110,8 +114,26 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 	})
 }
 
-// renderThinking draws what the CLI thought under a line that folds it.
+// onRail draws body beside the line that ties it to the row above.
+func onRail(p theme.Palette, body func()) {
+	ui.Row().FillWidth().MinWidth(0).PadSides(stepGap, 0, 3, 5).Gap(5).Children(func() {
+		ui.Container().Width(1).FillHeight().Background(p.Border).Shrink(0)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(body)
+	})
+}
+
+// renderThought draws a thought that stands by itself, open while the CLI is at it.
+func (a *App) renderThought(p theme.Palette, ps *paneState, it core.ChatItem, took time.Duration, live bool, width float32, cwd string) {
+	a.thinking(p, ps, it, took, live, live, true, width, cwd)
+}
+
+// renderThinking draws a thought among the steps of a run.
 func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, took time.Duration, live, unfolded bool, width float32, cwd string) {
+	a.thinking(p, ps, it, took, live, unfolded, false, width, cwd)
+}
+
+// thinking draws what the CLI thought under a line that folds it.
+func (a *App) thinking(p theme.Palette, ps *paneState, it core.ChatItem, took time.Duration, live, unfolded, alone bool, width float32, cwd string) {
 	title := i18n.T("herdr.chat.thinking", "Thinking")
 	if !live {
 		title = thoughtFor(took)
@@ -119,12 +141,31 @@ func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, t
 	text := strings.TrimSpace(it.Text)
 	key := "think:" + it.ID
 	open := ps.unfolded(key, unfolded) && text != ""
-	ui.Column().FillWidth().MinWidth(0).Gap(3.25).Children(func() {
+	body := func() {
+		translation := a.translatedText(text, !live && !it.Streaming)
+		if translation.Mode == translateTranslation && translation.Text != "" {
+			a.renderMarkdown(p, ps, it.ID, translation.Text, width, cwd, true)
+			return
+		}
+		a.renderMarkdown(p, ps, it.ID, text, width, cwd, true)
+		if translation.Mode == translateBilingual && translation.Text != "" {
+			a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, true)
+		}
+	}
+	gap, size := float32(3.25), float32(12)
+	if alone {
+		width -= railInset + toolPadX
+		gap, size = 0, theme.FontControl
+	}
+	ui.Column().FillWidth().MinWidth(0).Gap(gap).Children(func() {
 		ui.Key(key)
 		head := ui.ButtonBase(title).Self(ui.Start).Gap(3.25).Items(ui.Center)
+		if alone {
+			head.Height(stepLine)
+		}
 		over := ui.Look{}.Color(p.Foreground)
 		head.Children(func() {
-			ui.Text(title).FontSize(12).LineHeight(16.8).Color(p.MutedForeground).StateFrom(head).Hover(over)
+			ui.Text(title).FontSize(size).LineHeight(16.8).Color(p.MutedForeground).StateFrom(head).Hover(over)
 			if text != "" {
 				renderChevron(p, open, p.MutedForeground).StateFrom(head).Hover(over)
 			}
@@ -132,23 +173,13 @@ func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, t
 		if head.Clicked() && text != "" {
 			ps.fold(key, open, head)
 		}
-		if open {
-			translation := a.translatedText(text, !live && !it.Streaming)
-			switch translation.Mode {
-			case translateTranslation:
-				source := text
-				if translation.Text != "" {
-					source = translation.Text
-				}
-				a.renderMarkdown(p, ps, it.ID, source, width, cwd, true)
-			case translateBilingual:
-				a.renderMarkdown(p, ps, it.ID, text, width, cwd, true)
-				if translation.Text != "" {
-					a.renderTranslatedSection(p, ps, it.ID, translation.Text, width, cwd, true)
-				}
-			default:
-				a.renderMarkdown(p, ps, it.ID, text, width, cwd, true)
-			}
+		switch {
+		case open && alone:
+			onRail(p, func() {
+				ui.Column().FillWidth().MinWidth(0).PadLeft(toolPadX).Children(body)
+			})
+		case open:
+			body()
 		}
 	})
 }
@@ -221,7 +252,9 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall,
 	case len(diffs) > 0:
 		for i, diff := range diffs {
 			if diff.FilePath != "" {
-				a.renderFileLink(p, diff.FilePath, sessionFilePath(cwd, diff.FilePath), theme.FontMeta, gfx.WeightRegular)
+				ui.Row().FillWidth().MinWidth(0).Children(func() {
+					a.renderFileLink(p, diff.FilePath, sessionFilePath(cwd, diff.FilePath), theme.FontMeta, gfx.WeightRegular)
+				})
 			}
 			a.renderDiff(p, ps, t.ID+"/"+strconv.Itoa(i), diff)
 		}
@@ -234,7 +267,9 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall,
 	}
 	if path := d.FilePath; path != "" && len(diffs) == 0 {
 		if fileTool(t.Name) {
-			a.renderFileLink(p, path, sessionFilePath(cwd, path), 11.5, gfx.WeightRegular)
+			ui.Row().FillWidth().MinWidth(0).Children(func() {
+				a.renderFileLink(p, path, sessionFilePath(cwd, path), 11.5, gfx.WeightRegular)
+			})
 		} else {
 			ui.Wrap(path).FontSize(11.5).LineHeight(17.25).Mono().Color(p.MutedForeground)
 		}

@@ -136,6 +136,26 @@ func OpenCodeBusy(path string) bool {
 	return err == nil && busy
 }
 
+// OpenCodeUpdated is when a session was last written to, or zero.
+func OpenCodeUpdated(path string) time.Time {
+	db, err := openCodeDB(filepath.Dir(path))
+	if err != nil {
+		return time.Time{}
+	}
+	defer db.Close()
+	var newest int64
+	for _, table := range []string{"session_v2", "session"} {
+		var at int64
+		if db.QueryRow("SELECT time_updated FROM "+table+" WHERE id=?", filepath.Base(path)).Scan(&at) == nil {
+			newest = max(newest, at)
+		}
+	}
+	if newest == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(newest)
+}
+
 type openCodeHistory struct {
 	items    []core.ChatItem
 	settings core.AgentSettings

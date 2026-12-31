@@ -136,6 +136,14 @@ func (a *App) composerKey(sess core.Session, ps *paneState, ev gfx.KeyEvent) gfx
 	if res := a.handleCompletionKey(sess, ps, ev); res.Handled {
 		return res
 	}
+	if next := suggested(sess, ps); next != "" && ev.Key == gfx.KeyTab && ev.Modifiers == 0 {
+		ps.draft = next
+		ps.comp.closed = next
+		if ps.editor != nil {
+			setText(ps.editor, next, utf8.RuneCountInString(next))
+		}
+		return taken
+	}
 	if ps.draft == "" && sess.PendingPrompt != nil {
 		if ev.Key == gfx.KeyEnter {
 			return gfx.EventResult{} // see composerEnter

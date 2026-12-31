@@ -112,6 +112,14 @@ func (c *Core) Known() int {
 	return len(c.terminals)
 }
 
+// Age makes a terminal look as if it had been started earlier.
+func (c *Core) Age(address string, by time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record := c.terminals[address].record
+	record["created_ms"] = record["created_ms"].(int64) - by.Milliseconds()
+}
+
 // Facts returns the display facts a terminal was told, oldest first.
 func (c *Core) Facts(address string) []string {
 	c.mu.Lock()
@@ -199,6 +207,7 @@ func (c *Core) run(argv []string, cwd string, env, labels map[string]string, col
 		record: map[string]any{
 			"address": address, "cwd": cwd, "argv": argv, "cols": cols, "rows": rows,
 			"state": "live", "created_ms": time.Now().UnixMilli(), "finished_ms": nil,
+			"pid": cmd.Process.Pid,
 		},
 		labels: maps.Clone(labels), screen: pty.NewScreen(cols, rows), ptmx: ptmx, cmd: cmd,
 		viewers: make(map[*viewer]bool),
@@ -388,6 +397,7 @@ func (c *conn) handle(method string, p params) (any, *failure) {
 		return nil, &failure{"not_found", fmt.Sprintf("no terminal %q", p.Terminal)}
 	}
 	switch method {
+	case "terminal.get":
 	case "terminal.read":
 		return map[string]any{"text": term.screen.PlainText()}, nil
 	case "terminal.label":

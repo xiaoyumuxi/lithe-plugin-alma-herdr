@@ -16,7 +16,7 @@ import (
 
 // The list of conversations, as in Alma's sidebar: what waits for the user, what
 // is at work, what goes on by itself, then the rest by the day it last moved, the
-// ones put off, and a way to the ones put away. Its title is the tool window's, so it begins with what can be done.
+// ones put off or marked as done, and a way to the ones put away. Its title is the tool window's, so it begins with what can be done.
 
 // daySection is when a conversation last moved.
 type daySection int
@@ -97,6 +97,7 @@ type listing struct {
 	pinned, needs, working []core.Session
 	snoozed, later         []core.Session // the first to come back first
 	days                   [daySections][]core.Session
+	done                   []core.Session // the one finished last first
 	total, unread          int
 }
 
@@ -130,6 +131,10 @@ func (a *App) listing(now time.Time) listing {
 		}
 		if off {
 			l.later = append(l.later, s)
+			continue
+		}
+		if a.prefs.doneStill(s) {
+			l.done = append(l.done, s)
 			continue
 		}
 		if s.Unread {
@@ -167,6 +172,9 @@ func (a *App) listing(now time.Time) listing {
 	}
 	soonest(l.snoozed, func(s core.Session) time.Time { return s.Resume.At })
 	soonest(l.later, func(s core.Session) time.Time { return a.prefs.putOffUntil(prefsKey(s), now) })
+	slices.SortStableFunc(l.done, func(x, y core.Session) int {
+		return a.prefs.doneAt(prefsKey(y)).Compare(a.prefs.doneAt(prefsKey(x)))
+	})
 	return l
 }
 
@@ -187,10 +195,11 @@ func (a *App) historyView() {
 		}
 		now := a.clock()
 		l := a.listing(now)
-		a.renderListHeader(p, l)
+		workspaces := a.listWorkspaces()
+		a.renderListHeader(p, l, workspaces)
 		ui.Key("history")
 		ui.Scroll().Grow(1).MinHeight(0).FillWidth().Children(func() {
-			ui.Column().FillWidth().PadSides(0, 8, 10, 8).Children(func() { a.renderList(p, l, now) })
+			ui.Column().FillWidth().PadSides(0, 8, 10, 8).Children(func() { a.renderList(p, l, workspaces, now) })
 		})
 		if a.launchErr != nil {
 			a.renderLaunchError(p, a.launchErr)
@@ -203,7 +212,8 @@ func (a *App) historyView() {
 	a.renderTip(p)
 }
 
-func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
+// listWorkspaces are the workspaces the list can be narrowed to.
+func (a *App) listWorkspaces() []core.Workspace {
 	workspaces := a.backend.Workspaces()
 	if a.opts.Workspace != "" {
 		// A project lists its own conversations; the others come with their folders.
@@ -213,7 +223,14 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 		}
 		workspaces = slices.DeleteFunc(slices.Clone(workspaces), func(w core.Workspace) bool { return !used[w.ID] && w.ID != a.selectedWorkspace })
 	}
-	if len(workspaces) > 1 {
+	return workspaces
+}
+
+func (a *App) renderList(p theme.Palette, l listing, workspaces []core.Workspace, now time.Time) {
+	switch {
+	case !a.prefs.workspaceChips():
+		a.renderChosenWorkspace(p, workspaces)
+	case len(workspaces) > 1:
 		ui.Text(i18n.T("herdr.sidebar.workspaces", "Workspaces")).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).
 			Color(p.MutedForeground).PadSides(6, 8, 2, 8)
 		a.renderWorkspaceChips(p, workspaces)
@@ -235,6 +252,10 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 		a.renderSnoozed(p, l.snoozed, now)
 	}
 	shown := len(l.pinned) + len(l.needs) + len(l.working) + len(l.snoozed)
+	if a.prefs.byWorkspace() && a.selectedWorkspace == "" && len(workspaces) > 1 {
+		shown += a.renderByWorkspace(p, l, workspaces, rows)
+		l.days = [daySections][]core.Session{}
+	}
 	for day, list := range l.days {
 		if len(list) == 0 {
 			continue
@@ -249,6 +270,9 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 	}
 	if shown+len(l.later) == 0 {
 		a.renderEmptyList(p, l)
+	}
+	if len(l.done) > 0 {
+		a.renderDone(p, l.done, now)
 	}
 	a.renderPastRow(p)
 }
@@ -273,12 +297,15 @@ func (a *App) renderEmptyList(p theme.Palette, l listing) {
 
 // renderListHeader draws what goes for the whole list: a new conversation, the
 // unread ones, and the rest in a menu.
-func (a *App) renderListHeader(p theme.Palette, l listing) {
+func (a *App) renderListHeader(p theme.Palette, l listing, workspaces []core.Workspace) {
 	ui.Row().FillWidth().Height(theme.HeaderHeight).PadSides(0, 8, 0, 8).Gap(2).Items(ui.Center).Shrink(0).Children(func() {
 		a.renderNewButton(p)
 		ui.Spacer()
 		if l.unread > 0 || a.unreadOnly {
 			a.renderUnreadButton(p, l.unread)
+		}
+		if len(workspaces) > 1 {
+			a.renderFilter(p, workspaces)
 		}
 		ui.Key("list-more")
 		more := a.listButton(p, i18n.T("herdr.sidebar.more", "More"), iconMore, 26, 15)
@@ -306,6 +333,7 @@ func (a *App) renderListHeader(p theme.Palette, l listing) {
 					r.SetAutoResume(manual)
 				}
 			}
+			a.sleepMenu(m)
 			if _, ok := a.backend.(quoter); ok {
 				hidden := a.prefs.quotaHidden()
 				if m.Item(i18n.T("sidebar.quota.title", "Quota left")).Checked(!hidden).Clicked() {

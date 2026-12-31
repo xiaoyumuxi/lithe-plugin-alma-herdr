@@ -28,7 +28,7 @@ func (b *LiveBackend) runHeld(ctx context.Context, id string, spec core.LaunchSp
 		k, v, _ := strings.Cut(kv, "=")
 		vars[k] = v
 	}
-	labels := map[string]string{"app": owner, "agent": string(spec.Agent), "folder": spec.Cwd}
+	labels := map[string]string{"app": owner, "agent": string(spec.Agent), "folder": spec.Cwd, windowLabel: b.window}
 	for k, v := range map[string]string{
 		"project": b.cfg.Project, "conversation": spec.SessionID, "transcript": path, "model": spec.Model,
 		"effort": spec.Effort, "permission": spec.PermissionMode,
@@ -75,7 +75,10 @@ func (b *LiveBackend) restoreHeld(ctx context.Context, records []hc.Record) {
 		}, nil, term)
 		st.live.launchedAt = r.Created()
 		st.live.choice = launchChoice{model: l["model"], effort: l["effort"], permission: l["permission"], at: r.Created()}
+		st.live.typedAt = draftOf(r)
 		st.showChoice()
+		// It is this window's now, whoever had it; syncHeld tries again.
+		_ = b.held.SetLabels(ctx, r.Address, map[string]string{windowLabel: b.window, draftLabel: ""})
 		b.mu.Lock()
 		b.sessions[id] = st
 		b.mu.Unlock()
@@ -91,19 +94,31 @@ func (b *LiveBackend) syncHeld(ctx context.Context, records []hc.Record) {
 	for _, r := range records {
 		byAddress[r.Address] = r
 	}
-	b.mu.RLock()
+	b.mu.Lock()
 	pending := make(map[string]map[string]string)
 	for _, st := range b.sessions {
 		t, ok := st.driver.(*hc.Terminal)
-		if !ok || st.session.TranscriptPath == "" {
+		if !ok {
 			continue
 		}
 		r := byAddress[t.Address()]
-		if r.Live() && (r.Labels["conversation"] != st.session.SessionID || r.Labels["transcript"] != st.session.TranscriptPath) {
-			pending[r.Address] = map[string]string{"conversation": st.session.SessionID, "transcript": st.session.TranscriptPath}
+		if !r.Live() {
+			continue
+		}
+		labels := make(map[string]string)
+		if st.session.TranscriptPath != "" && (r.Labels["conversation"] != st.session.SessionID || r.Labels["transcript"] != st.session.TranscriptPath) {
+			labels["conversation"], labels["transcript"] = st.session.SessionID, st.session.TranscriptPath
+		}
+		mine := r.Labels[windowLabel] == b.window
+		st.live.elsewhere = !mine && inWindow(r)
+		if !mine && !st.live.elsewhere {
+			labels[windowLabel] = b.window
+		}
+		if len(labels) > 0 {
+			pending[r.Address] = labels
 		}
 	}
-	b.mu.RUnlock()
+	b.mu.Unlock()
 	for addr, labels := range pending {
 		_ = b.held.SetLabels(ctx, addr, labels)
 	}

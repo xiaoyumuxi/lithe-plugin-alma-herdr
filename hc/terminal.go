@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -182,9 +183,8 @@ func (t *Terminal) end() {
 	painted := t.painted
 	t.mu.Unlock()
 	if !painted {
-		var out struct{ Text string }
-		if t.client.call(ctx, "terminal.read", map[string]any{"terminal": t.address}, &out) == nil {
-			t.print([]byte(strings.ReplaceAll(out.Text, "\n", "\r\n")))
+		if text, err := t.client.Read(ctx, t.address); err == nil {
+			t.print([]byte(strings.ReplaceAll(text, "\n", "\r\n")))
 		}
 	}
 	_ = t.client.Remove(ctx, t.address)
@@ -256,7 +256,16 @@ func (t *Terminal) SetLabels(ctx context.Context, labels map[string]string) erro
 	return t.client.SetLabels(ctx, t.address, labels)
 }
 
-// Close ends the program.
+// PID is the process of the program, or 0 when herdr-core does not say.
+func (t *Terminal) PID() int {
+	r, err := t.client.Get(t.ctx, t.address)
+	if err != nil {
+		return 0
+	}
+	return r.PID
+}
+
+// Close ends the program. It is an error when it still runs after a while.
 func (t *Terminal) Close() error {
 	if !t.Alive() || t.ctx.Err() != nil {
 		return nil
@@ -266,9 +275,10 @@ func (t *Terminal) Close() error {
 	}
 	select {
 	case <-t.stopped:
+		return nil
 	case <-time.After(callLimit):
+		return fmt.Errorf("terminal %s is still running", t.address)
 	}
-	return nil
 }
 
 // Detach lets go of the terminal and leaves its program running.

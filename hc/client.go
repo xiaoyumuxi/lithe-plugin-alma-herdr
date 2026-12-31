@@ -143,6 +143,7 @@ type Record struct {
 	Labels     map[string]string `json:"labels"`
 	CreatedMS  int64             `json:"created_ms"`
 	FinishedMS int64             `json:"finished_ms"`
+	PID        int               `json:"pid"` // of its program; only from Get
 }
 
 // Live reports whether its program still runs.
@@ -268,7 +269,7 @@ func (c *Client) List(ctx context.Context, labels map[string]string) ([]Record, 
 		return nil, ErrUnavailable
 	}
 	var out struct{ Terminals []Record }
-	if err := c.call(ctx, "terminal.list", map[string]any{"labels": labels, "all": true}, &out); err != nil {
+	if err := c.call(ctx, "terminal.list", map[string]any{"labels": nonNil(labels), "all": true}, &out); err != nil {
 		return nil, err
 	}
 	here := out.Terminals[:0]
@@ -285,6 +286,43 @@ func (c *Client) List(ctx context.Context, labels map[string]string) ([]Record, 
 		}
 	}
 	return here, nil
+}
+
+// Get returns what herdr-core knows about a terminal now.
+func (c *Client) Get(ctx context.Context, address string) (r Record, err error) {
+	err = c.call(ctx, "terminal.get", map[string]any{"terminal": address}, &r)
+	return r, err
+}
+
+// Read returns the text on a terminal's screen, attached or not.
+func (c *Client) Read(ctx context.Context, address string) (string, error) {
+	var out struct{ Text string }
+	err := c.call(ctx, "terminal.read", map[string]any{"terminal": address}, &out)
+	return out.Text, err
+}
+
+// End ends the program of a terminal that is not attached here, and forgets it.
+func (c *Client) End(ctx context.Context, address string) error {
+	if err := ignoreGone(c.call(ctx, "terminal.kill", map[string]any{"terminal": address}, nil)); err != nil {
+		return err
+	}
+	for {
+		err := c.Remove(ctx, address) // refused while the program is still ending
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+			return err
+		}
+	}
+}
+
+// Connected reports whether there is a connection at the moment.
+func (c *Client) Connected() bool {
+	conn, _ := c.current()
+	return conn != nil
 }
 
 // Remove forgets a terminal whose program has ended.

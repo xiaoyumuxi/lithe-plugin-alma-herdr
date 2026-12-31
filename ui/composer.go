@@ -25,32 +25,13 @@ const (
 	composerPadEnd  = 3.25
 )
 
-// renderSuggestion draws what the CLI proposes to say next.
-func (a *App) renderSuggestion(p theme.Palette, sess core.Session, ps *paneState) {
-	ui.Key("suggestion")
-	chip := ui.ButtonBase("Suggestion: "+sess.Suggestion).FillWidth().PadSides(6.5, 11.375, 6.5, 11.375).Gap(6.5).Radius(theme.RadiusCard).
-		Items(ui.Center).Background(p.ComposerBg).Border(1, p.Border).
-		Tooltip(i18n.T("herdr.composer.suggestionHint", "Click to send. Right-click to edit first."))
-	chip.Children(func() {
-		ui.Icon(iconSparkles).Size(11.375, 11.375).Color(p.MutedForeground).Shrink(0)
-		ui.Wrap(sess.Suggestion).FontSize(theme.FontBody).LineHeight(18.2).MaxLines(2).Color(p.Foreground.WithAlpha(.8)).
-			StateFrom(chip).Hover(ui.Look{}.Color(p.Foreground)).Grow(1).Shrink(1).MinWidth(0)
-		ui.Container().Size(13, 13).Radius(theme.RadiusPill).Background(p.Foreground.WithAlpha(.07)).Center().Shrink(0).Children(func() {
-			ui.Icon(iconArrowUp).Size(9.75, 9.75).Color(p.MutedForeground)
-		})
-	})
-	if chip.Clicked() {
-		a.send(sess, ps, sess.Suggestion)
+// suggested is what the CLI proposes to say next, on one line, while the message
+// box is empty and free to take it. The box shows it, and Tab puts it in.
+func suggested(sess core.Session, ps *paneState) string {
+	if sess.External || sess.PendingPrompt != nil || sess.Status == core.StatusWorking || ps.draft != "" || len(ps.attachedFiles) > 0 {
+		return ""
 	}
-	ui.ContextMenu(chip, func(m *ui.MenuItems) {
-		if m.Item(i18n.T("herdr.composer.send", "Send")).Clicked() {
-			a.send(sess, ps, sess.Suggestion)
-		}
-		if m.Item(i18n.T("herdr.composer.edit", "Edit")).Clicked() {
-			ps.draft = sess.Suggestion
-			ps.focus = true
-		}
-	})
+	return cleanSingleLine(sess.Suggestion)
 }
 
 // renderComposer draws the box a message is written in: what is attached, the
@@ -65,6 +46,9 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState, 
 		placeholder = i18n.T("lithe.composer.external", "Running in another program. It can only be read here")
 	case !sess.Attached && sess.TranscriptPath != "":
 		placeholder = i18n.T("lithe.composer.resume", "Message {{name}} to resume this conversation", "name", name)
+	}
+	if next := suggested(sess, ps); next != "" {
+		placeholder = next + "   Tab ⇥"
 	}
 
 	ui.Column().FillWidth().MinWidth(0).Gap(6.5).Children(func() {

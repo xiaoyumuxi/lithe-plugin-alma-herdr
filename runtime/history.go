@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"alma-herdr/core"
 	"alma-herdr/hc"
 )
 
-// History only controls visibility. Drivers, transcripts and pending messages
-// stay in the runtime, including while a removed CLI finishes its turn.
+// History controls visibility. Transcripts stay in the runtime, and so do the
+// driver and pending messages while a CLI that was put away finishes its turn;
+// see endUnused.
 const (
 	archived = "archived"
 	removed  = "removed"
@@ -126,6 +128,7 @@ func (b *LiveBackend) syncHistory(st *sessionState, fallback string) error {
 	old := st.history.key
 	st.history = historyEntry{key: key, state: state}
 	b.syncResume(st, old)
+	b.takeChoice(st)
 	return nil
 }
 
@@ -168,6 +171,34 @@ func (b *LiveBackend) DeleteSession(id string) error {
 	b.mu.Unlock()
 	b.emit(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
 	return err
+}
+
+// endRetry is the pause after a CLI could not be ended.
+const endRetry = 30 * time.Second
+
+// resumable reports whether the conversation can go on without its CLI: it has a
+// transcript, or nothing was said.
+func (st *sessionState) resumable() bool {
+	l := &st.live
+	return st.session.SessionID != "" && st.session.TranscriptPath != "" ||
+		!l.delivered && len(l.echoes) == 0 && len(st.items) == 0
+}
+
+// canEnd reports whether the CLI can be ended without losing anything. b.mu is
+// held.
+func (st *sessionState) canEnd(now time.Time) bool {
+	s, l := st.session, &st.live
+	if st.driver == nil || !st.driver.Alive() || s.Connecting ||
+		l.ending || l.delivering || len(l.outbox) > 0 || now.Before(l.endAgainAt) {
+		return false
+	}
+	if !st.resumable() {
+		return false
+	}
+	if s.Status == core.StatusBlocked {
+		return st.history.state != "" // nobody is going to answer it
+	}
+	return !l.settledAt.IsZero() && now.Sub(l.settledAt) >= replyGrace
 }
 
 func (b *LiveBackend) changeHistory(id, state string) error {

@@ -24,12 +24,15 @@ const (
 	workspaceSearchFrom = 6
 )
 
-// workspacePicker is the panel with the workspaces that have no chip.
+// workspacePicker is the panel with all the workspaces.
 type workspacePicker struct {
-	open  bool
-	query string
-	focus bool
+	open   bool // from the chip that stands for the ones without
+	filter bool // from the filter button
+	query  string
+	focus  bool
 }
+
+func (w *workspacePicker) close() { w.open, w.filter = false, false }
 
 // foldWorkspaces picks the workspaces that get a chip: those with news last, and
 // always the folder of the editor and the one chosen. Both parts keep the order
@@ -65,14 +68,20 @@ func foldWorkspaces(list []core.Workspace, sessions []core.Session, home, select
 	return shown, hidden
 }
 
-func (a *App) renderWorkspaceChips(p theme.Palette, workspaces []core.Workspace) {
-	sessions := a.backend.Sessions()
+// waitingWorkspaces are those with a conversation that waits for the user.
+func waitingWorkspaces(sessions []core.Session) map[string]bool {
 	waiting := map[string]bool{}
 	for _, s := range sessions {
 		if s.NeedsAttention() {
 			waiting[s.WorkspaceID] = true
 		}
 	}
+	return waiting
+}
+
+func (a *App) renderWorkspaceChips(p theme.Palette, workspaces []core.Workspace) {
+	sessions := a.backend.Sessions()
+	waiting := waitingWorkspaces(sessions)
 	shown, hidden := foldWorkspaces(workspaces, sessions, a.opts.Workspace, a.selectedWorkspace)
 	ui.Flow().FillWidth().Gap(2).LineGap(2).PadY(2).Children(func() {
 		a.renderWorkspaceChip(p, "", i18n.T("herdr.sidebar.all", "All"), "", false)
@@ -113,27 +122,32 @@ func (a *App) renderMoreWorkspaces(p theme.Palette, all, hidden []core.Workspace
 	}
 	ui.Popover(b, &pick.open, ui.PopoverSpec{
 		Side: style.PopoverBottom, Align: ui.Start, Offset: 5, Width: 240, Padding: 4, Radius: theme.RadiusPopup,
-	}, func() {
-		if len(all) >= workspaceSearchFrom {
-			a.renderWorkspaceSearch(p)
-		}
-		query := strings.ToLower(strings.TrimSpace(pick.query))
-		list := slices.DeleteFunc(slices.Clone(all), func(w core.Workspace) bool {
-			return !strings.Contains(strings.ToLower(w.Title()+"\n"+w.Folder), query)
-		})
-		if len(list) == 0 {
-			ui.Text(i18n.T("commandPalette.noResults", "No results found.")).FontSize(theme.FontControl).Color(p.MutedForeground).PadSides(6, 8, 8, 8)
-			return
-		}
-		const row = 40
-		ui.Scroll().FillWidth().Height(min(float32(len(list))*row, 7.5*row)).Children(func() {
-			ui.Column().FillWidth().Children(func() {
-				for _, ws := range list {
-					if a.renderWorkspaceOption(p, ws, waiting[ws.ID], row) {
-						a.selectedWorkspace, pick.open = ws.ID, false
-					}
+	}, func() { a.renderWorkspacePanel(p, all, waiting) })
+}
+
+// renderWorkspacePanel draws the workspaces to choose from.
+func (a *App) renderWorkspacePanel(p theme.Palette, all []core.Workspace, waiting map[string]bool) {
+	pick := &a.workspaces
+	if len(all) >= workspaceSearchFrom {
+		a.renderWorkspaceSearch(p)
+	}
+	query := strings.ToLower(strings.TrimSpace(pick.query))
+	list := slices.DeleteFunc(slices.Clone(all), func(w core.Workspace) bool {
+		return !strings.Contains(strings.ToLower(w.Title()+"\n"+w.Folder), query)
+	})
+	if len(list) == 0 {
+		ui.Text(i18n.T("commandPalette.noResults", "No results found.")).FontSize(theme.FontControl).Color(p.MutedForeground).PadSides(6, 8, 8, 8)
+		return
+	}
+	const row = 40
+	ui.Scroll().FillWidth().Height(min(float32(len(list))*row, 7.5*row)).Children(func() {
+		ui.Column().FillWidth().Children(func() {
+			for _, ws := range list {
+				if a.renderWorkspaceOption(p, ws, waiting[ws.ID], row) {
+					a.selectedWorkspace = ws.ID
+					pick.close()
 				}
-			})
+			}
 		})
 	})
 }
@@ -149,7 +163,7 @@ func (a *App) renderWorkspaceSearch(p theme.Palette) {
 				if ev.Key != gfx.KeyEscape {
 					return gfx.EventResult{}
 				}
-				pick.open = false
+				pick.close()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			})
 		if pick.focus {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"hash/maphash"
-	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -164,8 +163,6 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 						// it says what the conversation waits for
 					} else if working && !sess.External {
 						a.renderWorking(p, sess, ps)
-					} else if sess.Suggestion != "" && !sess.External && strings.TrimSpace(ps.draft) == "" && len(ps.attachedFiles) == 0 {
-						a.renderSuggestion(p, sess, ps)
 					}
 					a.renderComposer(p, sess, ps, contentW)
 				})
@@ -206,7 +203,7 @@ func (a *App) loadOlder(ps *paneState, sess core.Session, page core.ChatPage) {
 
 func (a *App) renderLoadEarlier(p theme.Palette, ps *paneState, sess core.Session, page core.ChatPage) {
 	label := i18n.T("herdr.chat.loadEarlier", "Load earlier messages")
-	ui.Row().FillWidth().Center().PadBottom(groupGap).Children(func() {
+	ui.Row().FillWidth().Center().PadBottom(blockGap).Children(func() {
 		older := ui.ButtonBase(label).Height(26).PadX(12).Center().Radius(theme.RadiusPill).Hover(ui.Look{}.Background(p.Hover))
 		older.Children(func() {
 			ui.Text(label).FontSize(12).Color(p.MutedForeground).StateFrom(older).Hover(ui.Look{}.Color(p.Foreground))

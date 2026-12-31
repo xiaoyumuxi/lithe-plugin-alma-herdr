@@ -133,7 +133,11 @@ func runFakeCLI(kind string) {
 			continue
 		}
 		draw("✶ Thinking… (1s · esc to interrupt)", rule, "❯ ", rule, "  ? for shortcuts")
-		time.Sleep(150 * time.Millisecond)
+		pause := 150 * time.Millisecond
+		if text == "slow" {
+			pause = replyGrace + time.Second
+		}
+		time.Sleep(pause)
 		say("assistant", fmt.Sprintf("you said %q (resumed=%v)", text, resumed))
 		idle()
 	}

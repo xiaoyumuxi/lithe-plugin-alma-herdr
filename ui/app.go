@@ -93,6 +93,7 @@ type paneState struct {
 	folds           map[string]bool // what the user unfolded, or folded
 	markdown        map[string]*markdownSelection
 	markdownText    map[string]markdownCache // HTML converted to Markdown, by key
+	sentText        map[string]sentMarkdown  // messages of the user's with links, by key
 	markdownGen     map[string]uint64        // image generation each Markdown view was laid out at
 	monos           map[string]*monoText
 	diffs           map[string]*diffView
@@ -138,6 +139,7 @@ func newPaneState(sessionID string) *paneState {
 		folds:         make(map[string]bool),
 		markdown:      make(map[string]*markdownSelection),
 		markdownText:  make(map[string]markdownCache),
+		sentText:      make(map[string]sentMarkdown),
 		markdownGen:   make(map[string]uint64),
 		monos:         make(map[string]*monoText),
 		diffs:         make(map[string]*diffView),
@@ -187,21 +189,22 @@ type App struct {
 	translation translationStore
 
 	// The list of conversations.
-	held            heldSection
-	past            pastPage
-	workspaces      workspacePicker
-	unreadOnly      bool
-	hoveredRow      string
-	cutRow          string // the row under the pointer, when its title does not fit
-	tip, tipNext    titleTip
-	rowPermID       string // the row whose permission panel is open, or was last
-	rowPermOpen     bool
-	rowPermAbove    bool
-	listMenuOpen    bool
-	undone          undoneNotice
-	quota           quotaGlance
-	confirmDeleteID string
-	launchErr       *launchFailure
+	held               heldSection
+	past               pastPage
+	workspaces         workspacePicker
+	unreadOnly         bool
+	hoveredRow         string
+	cutRow             string // the row under the pointer, when its title does not fit
+	tip, tipNext       titleTip
+	rowPermID          string // the row whose permission panel is open, or was last
+	rowPermOpen        bool
+	rowPermAbove       bool
+	listMenuOpen       bool
+	undone             undoneNotice
+	quota              quotaGlance
+	confirmDeleteID    string
+	confirmArchiveDone bool // asked whether to archive all that is done
+	launchErr          *launchFailure
 
 	// Popover/menu open flags
 	launcherOpen  bool
@@ -278,6 +281,7 @@ func New(opts Options) *App {
 	if r, ok := opts.Backend.(resumer); ok && a.prefs.manualResume() {
 		r.SetAutoResume(false)
 	}
+	a.applySleep()
 	a.selectWorkspaceFolder(opts.Workspace)
 	a.SetPalette(theme.ForMode(opts.Mode))
 
@@ -575,6 +579,7 @@ func (a *App) archiveSession(id string, archive bool) {
 	}
 	if s, ok := a.backend.Session(id); ok && archive {
 		a.prefs.putOff(prefsKey(s), time.Time{})
+		a.prefs.setDone(prefsKey(s), time.Time{})
 	}
 	if archive && a.activeSessionID == id {
 		a.activeSessionID = ""

@@ -63,11 +63,11 @@ func TestTheChatMovesAndIsNeverThereTwice(t *testing.T) {
 func TestTheHistoryHasItsOwnButton(t *testing.T) {
 	_, sess := openTestSession(t, Options{})
 	click(t, sess, "Hide conversations")
-	if sess.HasText("Workspaces") || !sess.HasText("Do you want to proceed?") {
+	if sess.HasText("Past chats") || !sess.HasText("Do you want to proceed?") {
 		t.Fatal("the button must hide the history and leave the chat")
 	}
 	click(t, sess, "Show conversations")
-	if !sess.HasText("Workspaces") {
+	if !sess.HasText("Past chats") {
 		t.Fatal("the button must bring the history back")
 	}
 }

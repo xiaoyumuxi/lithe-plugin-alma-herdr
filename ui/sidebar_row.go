@@ -128,6 +128,11 @@ func (a *App) renderRowEnd(p theme.Palette, s core.Session, hovered bool, now ti
 		return clicked
 	case !back.IsZero():
 		renderRowClock(p, laterTime(back, now))
+	case hovered && !a.prefs.doneAt(prefsKey(s)).IsZero():
+		if clicked = a.rowAction(p, s, i18n.T("herdr.later.backToList", "Back to list"), iconUndo); clicked {
+			a.markDone(s, false)
+		}
+		return clicked
 	case s.NeedsAttention():
 		label := i18n.T("herdr.sidebar.needsInput", "Needs input")
 		switch s.BlockedKind {
@@ -365,6 +370,7 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 	}
 	if s.Agent.HasChat() {
 		a.snoozeMenu(m, s)
+		a.doneMenu(m, s)
 	}
 	if pr := s.PullRequest; pr != nil {
 		m.Separator()

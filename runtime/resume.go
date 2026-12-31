@@ -75,8 +75,21 @@ func (r resumeState) blank() bool {
 
 func (b *LiveBackend) resumeFile(key string) (string, error) { return b.markFile("resume-v1", key) }
 
+// patiently does something to a file that other windows use as well. Windows
+// refuses it for the moment in which one of them renames or reads the file.
+func patiently(do func() error) error {
+	for tries := 10; ; tries-- {
+		err := do()
+		if err == nil || errors.Is(err, os.ErrNotExist) || tries == 0 {
+			return err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func readResume(path string, now time.Time) (r resumeState) {
-	data, err := os.ReadFile(path)
+	var data []byte
+	err := patiently(func() (err error) { data, err = os.ReadFile(path); return err })
 	if err != nil || json.Unmarshal(data, &r) != nil {
 		return resumeState{}
 	}
@@ -327,7 +340,7 @@ func (b *LiveBackend) claimResume(st *sessionState) bool {
 		return true
 	}
 	mine := path + "." + newUUID()
-	if err := os.Rename(path, mine); err != nil {
+	if err := patiently(func() error { return os.Rename(path, mine) }); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return true
 		}
@@ -336,10 +349,10 @@ func (b *LiveBackend) claimResume(st *sessionState) bool {
 	}
 	taken := readResume(mine, b.now())
 	if taken.Plan != nil && taken.Plan.At.Equal(st.resume.Plan.At) {
-		_ = os.Remove(mine)
+		_ = patiently(func() error { return os.Remove(mine) })
 		return true
 	}
-	_ = os.Rename(mine, path)
+	_ = patiently(func() error { return os.Rename(mine, path) })
 	st.resume, st.session.Resume = taken, taken.Plan
 	return false
 }
