@@ -138,12 +138,15 @@ func (p *plugin) open(chat bool) lithe.FunctionHandler {
 		if err != nil {
 			return nil, err
 		}
-		p.guest.Show(conn, func(application *app.Application, shown *remote.Window) error {
-			w := p.workspaces[reference.ID()]
-			if w == nil {
-				return closed
-			}
-			return w.show(application, shown, chat, asked.Surface.EditorTab != nil)
+		// Posted as well, so that the window cannot open before enter has run.
+		p.guest.Post(func() {
+			p.guest.Show(conn, func(application *app.Application, shown *remote.Window) error {
+				w := p.workspaces[reference.ID()]
+				if w == nil {
+					return closed
+				}
+				return w.show(application, shown, chat, asked.Surface.EditorTab != nil)
+			})
 		})
 		return nil, nil
 	}
