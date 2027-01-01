@@ -26,25 +26,38 @@ func (p ClaudeProcess) Busy() bool { return p.Status == "busy" }
 func ClaudeProcesses(opts DiscoverOptions) map[string]ClaudeProcess {
 	out := map[string]ClaudeProcess{}
 	for _, projects := range claudeProjectRoots(opts) {
-		dir := filepath.Join(filepath.Dir(projects), "sessions")
-		entries, err := os.ReadDir(dir)
+		addClaudeProcesses(out, filepath.Dir(projects))
+	}
+	return out
+}
+
+// ClaudeProcessOf returns the running process of a conversation by its
+// transcript, in whichever config folder that is.
+func ClaudeProcessOf(transcript, sessionID string) (ClaudeProcess, bool) {
+	found := map[string]ClaudeProcess{}
+	addClaudeProcesses(found, claudeConfigDir(transcript))
+	p, ok := found[sessionID]
+	return p, ok
+}
+
+func addClaudeProcesses(out map[string]ClaudeProcess, configDir string) {
+	dir := filepath.Join(configDir, "sessions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			continue
 		}
-		for _, e := range entries {
-			if !strings.HasSuffix(e.Name(), ".json") {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-			if err != nil {
-				continue
-			}
-			var p ClaudeProcess
-			if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || !proc.Alive(p.PID) {
-				continue
-			}
-			out[p.SessionID] = p
+		var p ClaudeProcess
+		if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || !proc.Alive(p.PID) {
+			continue
 		}
+		out[p.SessionID] = p
 	}
-	return out
 }

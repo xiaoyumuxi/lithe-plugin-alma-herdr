@@ -130,6 +130,9 @@ type Session struct {
 	// External reports that another process is running this session right now.
 	// Two processes must not write one transcript, so it is read-only here.
 	External bool `json:"external,omitempty"`
+	// Origin names where the conversation is kept when its CLI cannot resume it
+	// here, such as Claude Desktop. It is always External.
+	Origin string `json:"origin,omitempty"`
 	// Archived reports that the user put this conversation away.
 	Archived bool `json:"archived,omitempty"`
 

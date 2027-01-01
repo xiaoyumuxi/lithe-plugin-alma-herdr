@@ -283,6 +283,27 @@ func TestSessionRunningElsewhereCannotBeWritten(t *testing.T) {
 	}
 }
 
+func TestConversationKeptElsewhereSaysWhere(t *testing.T) {
+	b, sess := openScripted(t, 2, func(b *scriptedBackend) {
+		b.session.External, b.session.Attached, b.session.Origin = true, false, "Claude Desktop"
+	})
+	_ = sess.ClickLabel("Message Claude")
+	_ = sess.Type("hello")
+	_ = sess.ClickLabel("Send")
+	if sent := b.messages(); len(sent) != 0 {
+		t.Errorf("sent %q into a conversation that can only be read", sent)
+	}
+	if err := sess.ClickLabel("Terminal"); err != nil {
+		t.Fatal(err)
+	}
+	if !sess.HasText("From Claude Desktop. It can only be read here") {
+		t.Errorf("terminal view does not say where the conversation is: %q", sess.Texts())
+	}
+	if _, ok := sess.Hit("Connect"); ok {
+		t.Error("Connect is offered for a conversation that cannot be resumed")
+	}
+}
+
 func TestTerminalOffersToConnect(t *testing.T) {
 	b, sess := openScripted(t, 2, func(b *scriptedBackend) { b.session.Attached = false })
 	if err := sess.ClickLabel("Terminal"); err != nil {

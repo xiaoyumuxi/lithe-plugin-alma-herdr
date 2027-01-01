@@ -42,6 +42,8 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState, 
 	label := i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", name)
 	placeholder := label
 	switch {
+	case sess.Origin != "":
+		placeholder = originNote(sess)
 	case sess.External:
 		placeholder = i18n.T("lithe.composer.external", "Running in another program. It can only be read here")
 	case !sess.Attached && sess.TranscriptPath != "":

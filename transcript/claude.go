@@ -323,7 +323,18 @@ func claudeInlineImage(b map[string]any) (core.ChatImage, bool) {
 
 // ReadSettings walks Claude Code transcript lines from newest to oldest to
 // determine model, effort, cwd, gitBranch, permissionMode, and contextTokens.
-func (c *ClaudeParser) ReadSettings(tail, _ []byte, _ string) core.AgentSettings {
+func (c *ClaudeParser) ReadSettings(tail, _ []byte, path string) core.AgentSettings {
+	out := readClaudeSettings(tail)
+	if r, ok := readCowork(path); ok {
+		out.Cwd, out.GitBranch = r.cwd(), ""
+		if r.Title != "" {
+			out.Title = r.Title
+		}
+	}
+	return out
+}
+
+func readClaudeSettings(tail []byte) core.AgentSettings {
 	var out core.AgentSettings
 	contextKnown := false
 	permissionKnown := false
@@ -555,25 +566,32 @@ func (c *ClaudeParser) FindTranscript(sessionID, cwd string, opts DiscoverOption
 // Discover scans Claude Code project directories for *.jsonl transcripts.
 func (c *ClaudeParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, error) {
 	var files []scanFile
-	scanDir := func(dir string) {
+	origins := map[string]string{} // of the files in folders claude does not use here
+	listed := map[string]bool{}    // by ID: a copied config folder has the same conversations
+	scanDir := func(dir, origin string) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return
 		}
 		for _, e := range entries {
 			id, ok := strings.CutSuffix(e.Name(), ".jsonl")
-			if e.IsDir() || !ok {
+			if e.IsDir() || !ok || origin != "" && listed[id] {
 				continue
 			}
 			if fi, err := e.Info(); err == nil {
-				files = append(files, scanFile{path: filepath.Join(dir, e.Name()), id: id, mod: fi.ModTime(), size: fi.Size()})
+				listed[id] = true
+				path := filepath.Join(dir, e.Name())
+				files = append(files, scanFile{path: path, id: id, mod: fi.ModTime(), size: fi.Size()})
+				if origin != "" {
+					origins[path] = origin
+				}
 			}
 		}
 	}
 
 	for _, root := range claudeProjectRoots(opts) {
 		if opts.Cwd != "" {
-			scanDir(filepath.Join(root, ClaudeProjectDir(opts.Cwd)))
+			scanDir(filepath.Join(root, ClaudeProjectDir(opts.Cwd)), "")
 			continue
 		}
 		entries, err := os.ReadDir(root)
@@ -582,8 +600,13 @@ func (c *ClaudeParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, erro
 		}
 		for _, e := range entries {
 			if e.IsDir() {
-				scanDir(filepath.Join(root, e.Name()))
+				scanDir(filepath.Join(root, e.Name()), "")
 			}
+		}
+	}
+	for _, dir := range claudeElsewhere(opts) {
+		for _, project := range subfolders(filepath.Join(dir, "projects")) {
+			scanDir(filepath.Join(dir, "projects", project), claudeOrigin(dir))
 		}
 	}
 	return finishScan(files, opts, func(f scanFile, ds *DiscoveredSession) bool {
@@ -591,7 +614,13 @@ func (c *ClaudeParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, erro
 		ds.Agent = core.AgentClaude
 		ds.Cwd = extractClaudeCwd(head)
 		ds.StartedAt = firstTimestamp(head, "timestamp")
-		return true
+		if ds.Origin = origins[f.path]; ds.Origin == "" {
+			return true
+		}
+		if r, ok := readCowork(f.path); ok {
+			ds.Cwd, ds.Title, ds.Archived = r.cwd(), r.Title, r.Archived
+		}
+		return opts.Cwd == "" || ds.Cwd != ""
 	}), nil
 }
 

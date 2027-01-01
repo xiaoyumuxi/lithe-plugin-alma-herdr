@@ -77,6 +77,11 @@ func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing fl
 		}
 		a.renderRowTitle(s, ink, weight, hovered).Grow(1).Shrink(1).MinWidth(0)
 
+		if s.Origin != "" {
+			opened = a.rowPart(s, "origin", originNote(s), func() {
+				ui.Icon(iconMonitor).Size(12, 12).Color(p.MutedForeground.WithAlpha(.7)).Shrink(0)
+			}) || opened
+		}
 		if l := s.Landed; l != nil && (s.PullRequest == nil || l.State == core.LandedDirty) {
 			// Beside a pull request, only what that does not say.
 			opened = a.rowPart(s, "landed", landedTip(*l), func() { renderLandedMark(p, *l) }) || opened
@@ -322,10 +327,18 @@ func (a *App) rowTip(s core.Session, now time.Time) string {
 	if cleanSingleLine(turn) == cleanSingleLine(s.DisplayTitle()) {
 		turn = ""
 	}
+	if s.Origin != "" {
+		return tipLine(originNote(s), title, turn, core.ShortCwd(s.Cwd))
+	}
 	if s.External {
 		return tipLine(i18n.T("lithe.row.external", "Running in another program"), title, turn, core.ShortCwd(s.Cwd))
 	}
 	return tipLine(title, turn, core.ShortCwd(s.Cwd))
+}
+
+// originNote says why a conversation kept elsewhere takes no message.
+func originNote(s core.Session) string {
+	return i18n.T("lithe.origin.readOnly", "From {{name}}. It can only be read here", "name", s.Origin)
 }
 
 // renderRowTitle draws the title of a row, and notes of the one the pointer is on
