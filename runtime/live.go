@@ -342,6 +342,9 @@ func (b *LiveBackend) refreshExternal() bool {
 	defer b.mu.Unlock()
 	changed := false
 	for _, st := range b.sessions {
+		if st.session.Origin != "" {
+			continue // see refreshElsewhere
+		}
 		if st.session.Agent != core.AgentClaude || st.driver != nil && st.driver.Alive() || st.session.Connecting {
 			continue
 		}
@@ -358,6 +361,47 @@ func (b *LiveBackend) refreshExternal() bool {
 			changed = true
 		}
 		st.session.External, st.session.Status = on, next
+	}
+	return changed
+}
+
+// elsewhereRecent is how long after its last line a conversation kept elsewhere
+// is looked at for a running process.
+const elsewhereRecent = time.Hour
+
+// refreshElsewhere follows the turns of the conversations claude cannot resume
+// here. They stay read-only whether or not their process runs.
+func (b *LiveBackend) refreshElsewhere() bool {
+	type turn struct {
+		st   *sessionState
+		path string
+		id   string
+		busy bool
+	}
+	var turns []turn
+	b.mu.RLock()
+	for _, st := range b.sessions {
+		s := &st.session
+		if s.Origin != "" && (s.Status == core.StatusWorking || b.now().Sub(s.LastActive) < elsewhereRecent) {
+			turns = append(turns, turn{st: st, path: s.TranscriptPath, id: s.SessionID})
+		}
+	}
+	b.mu.RUnlock()
+	for i, t := range turns {
+		p, on := transcript.ClaudeProcessOf(t.path, t.id)
+		turns[i].busy = on && p.Busy()
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	changed := false
+	for _, t := range turns {
+		s := &t.st.session
+		switch {
+		case t.busy && s.Status != core.StatusWorking:
+			s.Status, changed = core.StatusWorking, true
+		case !t.busy && s.Status == core.StatusWorking:
+			s.Status, s.Unread, changed = core.StatusDone, true, true
+		}
 	}
 	return changed
 }

@@ -310,6 +310,9 @@ func (b *LiveBackend) DiscoverNow() error {
 	if b.refreshExternal() {
 		changed = true
 	}
+	if b.refreshElsewhere() {
+		changed = true
+	}
 	if b.refreshResumes() {
 		changed = true
 	}
@@ -408,6 +411,8 @@ func (b *LiveBackend) addDiscovered(ds transcript.DiscoveredSession, o openedTra
 		Settings:       settings,
 		LastActive:     lastActive,
 		Queued:         o.queued,
+		Origin:         ds.Origin,
+		External:       ds.Origin != "",
 	}, o.reader, nil)
 	st.startedAt = ds.StartedAt
 
@@ -421,6 +426,9 @@ func (b *LiveBackend) addDiscovered(ds transcript.DiscoveredSession, o openedTra
 		st.session.ID = id
 	}
 	_ = b.syncHistory(st, "")
+	if ds.Archived && st.history.state == "" {
+		st.history.state = archived // put away there; no mark of ours
+	}
 	b.sessions[id] = st
 	b.byPath[ds.Path] = id
 }

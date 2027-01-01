@@ -19,6 +19,11 @@ type DiscoveredSession struct {
 	StartedAt time.Time      `json:"started_at,omitempty"`
 	UpdatedAt time.Time      `json:"updated_at,omitempty"`
 	Size      int64          `json:"size,omitempty"`
+
+	// Origin names where a conversation comes from that its CLI cannot resume
+	// here, such as ClaudeDesktop; Archived is set when it was put away there.
+	Origin   string `json:"origin,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
 }
 
 // DiscoverOptions controls where transcript discovery looks for session files.

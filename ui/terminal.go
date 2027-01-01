@@ -274,6 +274,9 @@ func (a *App) renderNoTerminal(p theme.Palette, sess core.Session) {
 	title := i18n.T("lithe.terminal.detached", "No terminal attached")
 	detail := i18n.T("lithe.terminal.detachedDetail", "Connect resumes this conversation in {{name}} here.", "name", name)
 	switch {
+	case sess.Origin != "":
+		title = i18n.T("lithe.terminal.origin", "No terminal here")
+		detail = originNote(sess)
 	case sess.External:
 		title = i18n.T("lithe.terminal.external", "Running in another terminal")
 		detail = i18n.T("lithe.terminal.externalDetail", "Close {{name}} there to continue the conversation here.", "name", name)
