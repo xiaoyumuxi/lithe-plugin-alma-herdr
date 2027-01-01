@@ -326,7 +326,7 @@ func (a *App) renderLimit(p theme.Palette, sess core.Session, ps *paneState, l c
 			}
 			if run, ok := a.running(sess); ok && len(run.Launch.Models) > 0 && !atWork(sess) &&
 				healthButton(p, "switch", iconSparkles, i18n.T("herdr.health.switchModel", "Switch model"), busy) {
-				a.picker = modelPicker{modelOpen: true, at: -1, reveal: true, focus: true, goOn: true}
+				ps.picker = modelPicker{modelOpen: true, at: -1, reveal: true, focus: true, goOn: true}
 			}
 		})
 	})

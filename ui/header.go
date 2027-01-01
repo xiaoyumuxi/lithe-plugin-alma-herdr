@@ -26,7 +26,8 @@ func (a *App) renderHeader(p theme.Palette, sess core.Session, open bool) {
 		right = max(right, a.opts.HeaderRoom)
 	}
 	ui.Row().FillWidth().Height(theme.HeaderHeight).PadSides(0, right, 0, left).Items(ui.Center).Gap(8.125).Background(p.Canvas).Shrink(0).Children(func() {
-		if a.shell == nil || narrow {
+		move := !a.split.open() || a.split.ids[0] == sess.ID
+		if move && (a.shell == nil || narrow) {
 			a.renderMoveButton(p)
 		}
 		if open && a.chatWidth >= 300 {
@@ -43,10 +44,17 @@ func (a *App) renderHeader(p theme.Palette, sess core.Session, open bool) {
 		case open && sess.Archived:
 			a.renderReopenButton(p, sess)
 		case open && sess.Agent.HasChat():
-			a.renderViewSwitch(p)
+			a.renderViewSwitch(p, a.pane(sess.ID))
 		}
-		if a.shell != nil && !narrow {
+		if move && a.shell != nil && !narrow {
 			a.renderMoveButton(p)
+		}
+		if a.split.open() {
+			label := i18n.T("lithe.split.close", "Close split pane")
+			ui.Key("close-pane")
+			if iconButton(p, label, iconX, theme.IconButtonSize, 12).Tooltip(label).Clicked() {
+				ui.After(func() { a.closePane(sess.ID) })
+			}
 		}
 	})
 }
@@ -112,16 +120,16 @@ func (a *App) renderMoveButton(p theme.Palette) {
 
 // renderViewSwitch draws the two views as segments, with a thumb that slides
 // under the one in use.
-func (a *App) renderViewSwitch(p theme.Palette) {
+func (a *App) renderViewSwitch(p theme.Palette, ps *paneState) {
 	const padX, inset = 8.125, 1.625
 	labels := []string{i18n.T("herdr.pane.chat", "Chat"), i18n.T("herdr.pane.screen", "Terminal")}
 	tips := []string{i18n.T("herdr.pane.chatTip", "Chat view"), i18n.T("herdr.pane.screenTip", "Terminal view")}
 	left, width := float32(0), float32(0)
 	for i, label := range labels {
 		w := ui.Canvas().TextWidth(label, 12) + 2*padX
-		if i == int(a.viewMode) {
+		if i == int(ps.mode) {
 			width = w
-		} else if i < int(a.viewMode) {
+		} else if i < int(ps.mode) {
 			left += w
 		}
 	}
@@ -142,14 +150,14 @@ func (a *App) renderViewSwitch(p theme.Palette) {
 			ui.Key("view-" + label)
 			b := ui.ButtonBase(label).Tooltip(tips[i]).Height(22).PadX(padX).Radius(5).Center()
 			ink := p.MutedForeground
-			if i == int(a.viewMode) {
+			if i == int(ps.mode) {
 				ink = p.Foreground
 			}
 			b.Children(func() {
 				ui.Text(label).FontSize(12).Color(ink).StateFrom(b).Hover(ui.Look{}.Color(p.Foreground))
 			})
 			if b.Clicked() {
-				a.SetViewMode(ViewMode(i))
+				ps.mode = ViewMode(i)
 			}
 		}
 	})

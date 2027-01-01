@@ -8,10 +8,13 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 
@@ -20,7 +23,7 @@ import (
 )
 
 // pngOf is a picture of one color.
-func pngOf(t *testing.T, w, h int, c color.Color) []byte {
+func pngOf(t testing.TB, w, h int, c color.Color) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -35,7 +38,7 @@ func pngOf(t *testing.T, w, h int, c color.Color) []byte {
 	return out.Bytes()
 }
 
-func writePNG(t *testing.T, path string, w, h int, c color.Color) string {
+func writePNG(t testing.TB, path string, w, h int, c color.Color) string {
 	t.Helper()
 	if err := os.WriteFile(path, pngOf(t, w, h, c), 0o644); err != nil {
 		t.Fatal(err)
@@ -64,7 +67,10 @@ func openPictures(t *testing.T) (a *App, sess *headless.Session, dir string) {
 	}
 	a, sess = openTestSession(t, Options{Mode: theme.ModeLight, Backend: store, Height: 1400})
 	click(t, sess, "Hosts list refactor")
-	await(t, sess, "the pictures", func() bool { return len(a.pane(id).shown) == 4 })
+	await(t, sess, "the pictures", func() bool {
+		shown := a.pane(id).shown
+		return len(shown) == 4 && !hasHit(sess, "Open gone.png") && !slices.ContainsFunc(shown, func(pic shownPicture) bool { return a.pictures[pic.key].bitmap == nil })
+	})
 	return a, sess, dir
 }
 
@@ -127,20 +133,25 @@ func pictureBounds(t *testing.T, sess *headless.Session, label string) []gfx.Rec
 	t.Helper()
 	var out []gfx.Rect
 	for _, hit := range sess.Snapshot().Hits {
-		if hit.Label == label {
+		if !hit.Offscreen && hit.Label == label {
 			out = append(out, hit.Bounds)
 		}
 	}
 	return out
 }
 
-// The pictures of a run that is folded show below its line, and those of a reply
-// below it, as large as there is room for.
+// The folded run has one line. Its pictures open independently of the summary.
 func TestPicturesShowWithoutUnfolding(t *testing.T) {
 	a, sess, _ := openPictures(t)
 	tools := pictureBounds(t, sess, "Open Picture")
-	if len(tools) != 2 || tools[0].Width != 202 || tools[0].Height != 202 || tools[1].Width != 102 || tools[1].Height != 52 {
-		t.Fatalf("pictures of the tool = %v", tools)
+	head := pictureBounds(t, sess, "Screenshot")
+	if len(head) != 1 || len(tools) != 2 {
+		t.Fatalf("header = %v, pictures = %v", head, tools)
+	}
+	for _, thumb := range tools {
+		if thumb.Width != 36 || thumb.Height != 22 || thumb.X < head[0].X+head[0].Width || thumb.Y < head[0].Y-1 || thumb.Y+thumb.Height > head[0].Y+head[0].Height+1 {
+			t.Fatalf("picture %v should sit on the right of %v", thumb, head[0])
+		}
 	}
 	reply := pictureBounds(t, sess, "Open reply.png")
 	if len(reply) != 1 || reply[0].Width < 600 || reply[0].Width > 780 || reply[0].Height > 262 {
@@ -150,15 +161,115 @@ func TestPicturesShowWithoutUnfolding(t *testing.T) {
 		t.Fatal("a file that is not there has a picture")
 	}
 
-	// Unfolded, each is with its tool, and not twice.
-	ps := a.pane("s-omp-hosts")
-	ps.folds["steps:t"] = true
-	if err := sess.Rest(); err != nil {
+	if err := sess.Click(tools[0].X+10, tools[0].Y+10); err != nil {
 		t.Fatal(err)
 	}
-	_ = sess.Frame()
-	if n := len(pictureBounds(t, sess, "Open Picture")); n != 2 {
-		t.Fatalf("%d pictures of the tool when unfolded, want 2", n)
+	settle(t, sess)
+	if !a.Viewing() || !sess.HasText("2 / 4") || !hasHit(sess, "#2") {
+		t.Fatalf("the first tool image must open among all four pictures: %q", sess.Texts())
+	}
+	click(t, sess, "#3")
+	if !sess.HasText("3 / 4") {
+		t.Fatal("the next unnamed picture was not selected")
+	}
+	if err := sess.Keys("escape"); err != nil {
+		t.Fatal(err)
+	}
+	click(t, sess, "Screenshot")
+	await(t, sess, "the two larger tool previews", func() bool {
+		tools = pictureBounds(t, sess, "Open Picture")
+		return len(tools) == 2 && tools[0].Width == 202 && tools[0].Height == 202 && tools[1].Width == 102 && tools[1].Height == 52
+	})
+}
+
+// Six screenshots in two tools, followed by a picture in the final reply.
+func openManyPictures(t testing.TB) (*App, *headless.Session) {
+	t.Helper()
+	a, backend, sess := openPaged(t, 0, 0)
+	dir := t.TempDir()
+	first, second := call("one", 1, "Screenshot", "", nil), call("two", 2, "Screenshot", "", nil)
+	for i := 1; i <= 6; i++ {
+		path := writePNG(t, filepath.Join(dir, strconv.Itoa(i)+".png"), 320, 180, color.RGBA{R: uint8(i * 30), A: 255})
+		tool := first.Tool
+		if i > 3 {
+			tool = second.Tool
+		}
+		tool.ResultImages = append(tool.ResultImages, core.ChatImage{URL: path})
+	}
+	reply := writePNG(t, filepath.Join(dir, "result.png"), 320, 180, color.White)
+	backend.items = []core.ChatItem{at("q", core.ItemUser, 0, "Compare these screens"), first, second, at("a", core.ItemAssistant, 4, "See "+reply)}
+	if err := sess.WaitFor(func(app.Snapshot) bool {
+		return len(a.pane("s1").shown) == 7 && hasHit(sess, "Open result.png")
+	}, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	return a, sess
+}
+
+func TestSplitPicturesWithTheSameToolID(t *testing.T) {
+	store := NewDemoStore()
+	dir := t.TempDir()
+	const left, right = "s-omp-hosts", "s-codex-settings"
+	for i, id := range []string{left, right} {
+		shot := call("same", 1, "Screenshot", "", nil)
+		shot.Tool.ResultImages = []core.ChatImage{{URL: writePNG(t, filepath.Join(dir, id+".png"), 120+i*40, 80, color.White)}}
+		store.chats[id] = []core.ChatItem{shot, at("a", core.ItemAssistant, 2, "Done")}
+	}
+	a, win := openTestSession(t, Options{Backend: store})
+	click(t, win, "Hosts list refactor")
+	dragConversation(t, win, "Settings store in Go", 1080, 390)
+	dropConversation(t, win, 1080, 390)
+	await(t, win, "both thumbnails", func() bool {
+		for i, id := range []string{left, right} {
+			pics := a.pane(id).shown
+			if len(pics) != 1 || a.pictures[pics[0].key].w != float32(120+i*40) {
+				return false
+			}
+		}
+		return true
+	})
+	click(t, win, "Open "+left+".png")
+	if !a.Viewing() || !win.HasText("1 / 1") || a.viewer.pictures[0].src != filepath.Join(dir, left+".png") {
+		t.Fatal("the gallery must belong to the clicked conversation")
+	}
+	if err := win.Keys("escape"); err != nil {
+		t.Fatal(err)
+	}
+	store.chats[left][0].Tool.ResultImages[0].URL = writePNG(t, filepath.Join(dir, "replacement.png"), 80, 80, color.White)
+	settle(t, win)
+	await(t, win, "the replacement image", func() bool {
+		return hasHit(win, "Open replacement.png") && a.pictures[a.pane(left).shown[0].key].w == 80
+	})
+}
+
+func TestFoldedPicturesOpenTheOverflowAndBrowseTheWholeChat(t *testing.T) {
+	a, sess := openManyPictures(t)
+	if !hasHit(sess, "Open 4.png") || hasHit(sess, "Open 5.png") || !hasHit(sess, "+2") {
+		t.Fatalf("expected four thumbnails and +2, got %q", sess.Texts())
+	}
+	click(t, sess, "+2")
+	if !a.Viewing() || !sess.HasText("5 / 7") || a.viewer.pictures[a.viewer.at].src != a.pane("s1").shown[4].src {
+		t.Fatalf("overflow should open at the fifth picture: %q", sess.Texts())
+	}
+	click(t, sess, "result.png")
+	if !sess.HasText("7 / 7") {
+		t.Fatal("the picture after the folded group is missing")
+	}
+	if err := sess.Keys("right"); err != nil {
+		t.Fatal(err)
+	}
+	if !sess.HasText("1 / 7") {
+		t.Fatal("the last picture should wrap to the first")
+	}
+}
+
+func BenchmarkFoldedPictures(b *testing.B) {
+	_, sess := openManyPictures(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := sess.Frame(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -236,7 +347,7 @@ func TestAPictureOpensLargeAmongTheOthers(t *testing.T) {
 // An agent that draws a picture again under the same name shows the new one.
 func TestAPictureDrawnAgainIsReadAgain(t *testing.T) {
 	a, sess, dir := openPictures(t)
-	const key = "a/path0"
+	key := a.pane("s-omp-hosts").pictureKey("a/path0")
 	old := a.pictures[key].bitmap.ID
 	writePNG(t, filepath.Join(dir, "reply.png"), 40, 20, color.White)
 	a.pictures[key].checked = time.Time{} // the next look is due

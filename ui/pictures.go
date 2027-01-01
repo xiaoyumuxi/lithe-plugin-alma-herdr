@@ -29,11 +29,12 @@ const (
 	pictureBytes = 64 << 20        // of the pictures kept while they are not on screen
 )
 
-// pictureSlots bounds how many pictures are read at once.
-var pictureSlots = make(chan struct{}, 3)
+// When these slots are full the next completion repaints the waiting pictures.
+const pictureSlots = 3
 
 // picture is one that the views show. It belongs to the painting thread.
 type picture struct {
+	src     string
 	bitmap  *gfx.Bitmap // nil until it is read, and when it is not one
 	w, h    float32     // its own size in pixels, which the bitmap may be under
 	read    bool        // or found not to be one
@@ -44,7 +45,7 @@ type picture struct {
 }
 
 // missing says that there is no picture to wait for.
-func (pic *picture) missing() bool { return pic.bitmap == nil && (pic.read || pic.version == 0) }
+func (pic *picture) missing() bool { return pic.bitmap == nil && pic.read }
 
 // picture is the one at src, a path or a data URL, shrunk to fit maxW by maxH
 // pixels; the middle of it when square. It is read off the painting thread, and
@@ -52,34 +53,47 @@ func (pic *picture) missing() bool { return pic.bitmap == nil && (pic.read || pi
 // the same name shows the new one. key names it.
 func (a *App) picture(key, src string, maxW, maxH int, square bool) *picture {
 	pic := a.pictures[key]
-	if pic == nil {
-		pic = &picture{}
+	if pic == nil || pic.src != src {
+		pic = &picture{src: src}
 		a.pictures[key] = pic
 	}
 	now := time.Now()
 	pic.used = now
-	if pic.reading || now.Sub(pic.checked) < pictureCheck {
+	if pic.reading || now.Sub(pic.checked) < pictureCheck || pic.read && strings.HasPrefix(src, "data:") {
 		return pic
 	}
-	version := pictureVersion(src)
-	pic.checked = now
-	if version == pic.version {
+	if a.pictureReads >= pictureSlots {
+		if !pic.read && strings.HasPrefix(key, "md:") {
+			a.markdownWaiting = true
+		}
 		return pic
 	}
-	pic.version = version
-	if version == 0 {
-		return pic // the file is gone; what was read of it still shows
-	}
-	pic.reading = true
+	pic.checked, pic.reading = now, true
+	previous := pic.version
+	a.pictureReads++
 	go func() {
-		pictureSlots <- struct{}{}
-		bm, size := loadPicture(src, maxW, maxH, square)
-		<-pictureSlots
+		version := pictureVersion(src)
+		var bm *gfx.Bitmap
+		var size image.Point
+		if version != 0 && version != previous {
+			bm, size = loadPicture(src, maxW, maxH, square)
+		}
 		a.later(func() {
-			pic.reading, pic.read = false, true
-			if bm != nil {
-				pic.bitmap, pic.w, pic.h = bm, float32(size.X), float32(size.Y)
-				a.forgetPictures()
+			a.pictureReads--
+			if a.markdownWaiting {
+				a.markdownWaiting = false
+				a.relayoutMarkdown()
+			}
+			if a.pictures[key] != pic {
+				return
+			}
+			pic.reading, pic.read, pic.version = false, true, version
+			if bm == nil {
+				return
+			}
+			pic.bitmap, pic.w, pic.h = bm, float32(size.X), float32(size.Y)
+			a.forgetPictures()
+			if strings.HasPrefix(key, "md:") {
 				a.relayoutMarkdown()
 			}
 		})
@@ -286,15 +300,24 @@ func pictureName(src string) string {
 	return filepath.Base(src)
 }
 
+func picturePath(src string) string {
+	if rest, ok := strings.CutPrefix(src, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	return src
+}
+
+// Message and tool identifiers are only unique within their own transcript.
+func (ps *paneState) pictureKey(key string) string { return "chat:" + ps.sessionID + "/" + key }
+
 // renderPicture draws the picture at src, a path or a data URL, at most height
 // high, and at most width wide unless that is 0. A click opens it large, among
 // the others of the chat. What is not a picture is left out.
 func (a *App) renderPicture(p theme.Palette, ps *paneState, key, src string, height, width float32) *picture {
-	if rest, ok := strings.CutPrefix(src, "~/"); ok {
-		if home, err := os.UserHomeDir(); err == nil {
-			src = filepath.Join(home, rest)
-		}
-	}
+	src = picturePath(src)
+	key = ps.pictureKey(key)
 	pic := a.picture(key, src, pictureWidth, int(height)*2, false)
 	if pic.missing() {
 		return pic
@@ -324,26 +347,71 @@ func (a *App) renderPicture(p theme.Palette, ps *paneState, key, src string, hei
 
 // renderStrip draws the pictures a tool gave back side by side. The row scrolls
 // sideways where they do not fit.
-func (a *App) renderStrip(p theme.Palette, ps *paneState, tools []*core.ToolCall, top, right, bottom, left float32) {
-	var pictures []shownPicture
-	for _, t := range tools {
-		for i, im := range t.ResultImages {
-			key := t.ID + "/" + strconv.Itoa(i)
-			if im.URL != "" {
-				pictures = append(pictures, shownPicture{key, im.URL})
-			}
-		}
-	}
-	if len(pictures) == 0 {
+func (a *App) renderStrip(p theme.Palette, ps *paneState, tool *core.ToolCall, top, right, bottom, left float32) {
+	if len(tool.ResultImages) == 0 {
 		return
 	}
-	ui.Key("strip-" + pictures[0].key)
-	ui.Scroll().Sideways().FillWidth().MinWidth(0).MaxHeight(stripHeight + 2 + top + bottom).Shrink(0).Children(func() {
+	ui.Key("strip-" + tool.ID)
+	ui.Scroll().Sideways().Scrollbars().FillWidth().MinWidth(0).MaxHeight(stripHeight + 2 + top + bottom).Shrink(0).Children(func() {
 		ui.Row().Gap(6.5).PadSides(top, right, bottom, left).Children(func() {
-			for _, pic := range pictures {
-				a.renderPicture(p, ps, pic.key, pic.src, stripHeight, 0)
+			for i, im := range tool.ResultImages {
+				if im.URL != "" {
+					a.renderPicture(p, ps, tool.ID+"/"+strconv.Itoa(i), im.URL, stripHeight, 0)
+				}
 			}
 		})
+	})
+}
+
+const (
+	miniWidth  = 36
+	miniHeight = 22
+	miniGap    = 4
+	miniLimit  = 4
+)
+
+// renderMiniPictures keeps all of the run in the viewer, but only decodes the
+// thumbnails that fit beside the summary. A narrow sidebar leaves room for
+// the duration, the chevron and the overflow button.
+func (a *App) renderMiniPictures(p theme.Palette, ps *paneState, pictures []shownPicture, width float32) {
+	count := min(len(pictures), miniLimit, max(1, int(width-156)/(miniWidth+miniGap)))
+	ui.Part("thumbnails")
+	ui.Row().Gap(miniGap).MarginLeft(8).Items(ui.Center).Shrink(0).Children(func() {
+		for _, shown := range pictures[:count] {
+			pic := a.picture(shown.key, shown.src, miniWidth*3, miniHeight*3, false)
+			if pic.missing() {
+				continue
+			}
+			ps.shown = append(ps.shown, shown)
+			label := i18n.T("lithe.picture.open", "Open {{name}}", "name", pictureName(shown.src))
+			ui.Key(shown.key)
+			button := ui.ButtonBase(label).Tooltip(label).Size(miniWidth, miniHeight).Radius(4).Clip().Shrink(0).
+				Background(p.Muted.WithAlpha(.45)).Border(1, p.Border.WithAlpha(.75)).Hover(ui.Look{}.Border(p.Foreground.WithAlpha(.4)))
+			if pic.bitmap != nil {
+				button.Children(func() {
+					scale := max((miniWidth-2)/pic.w, (miniHeight-2)/pic.h)
+					w, h := pic.w*scale, pic.h*scale
+					ui.Image(*pic.bitmap).Absolute().Left((miniWidth-2-w)/2).Top((miniHeight-2-h)/2).Size(w, h)
+				})
+			}
+			if button.Clicked() {
+				a.openViewer(ps, shown.key)
+			}
+		}
+		if count == len(pictures) {
+			return
+		}
+		ps.shown = append(ps.shown, pictures[count:]...)
+		label := "+" + strconv.Itoa(len(pictures)-count)
+		ui.Part("more")
+		more := ui.ButtonBase(label).Height(miniHeight).PadX(6).Radius(4).Center().Shrink(0).
+			Background(p.Muted.WithAlpha(.65)).Border(1, p.Border.WithAlpha(.6)).Hover(ui.Look{}.Background(p.Muted))
+		more.Children(func() {
+			ui.Text(label).FontSize(10.5).Weight(gfx.WeightMedium).Color(p.MutedForeground).StateFrom(more).Hover(ui.Look{}.Color(p.Foreground))
+		})
+		if more.Clicked() {
+			a.openViewer(ps, pictures[count].key)
+		}
 	})
 }
 

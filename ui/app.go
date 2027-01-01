@@ -98,6 +98,7 @@ type paneState struct {
 	monos           map[string]*monoText
 	diffs           map[string]*diffView
 	blocks          []chatBlock
+	imageSources    []string       // for checking image changes without hashing entire data URLs
 	shown           []shownPicture // the pictures of the last paint, in order
 	blocksOf        uint64         // the items they are made of
 	usageCard       usageCard
@@ -128,23 +129,26 @@ type paneState struct {
 	failedOn        string    // the dialog that is in its way
 	stopAt          time.Time // when the running turn was asked to stop
 	term            termView
-	termSessionID   string
+	sessionID       string
+	mode            ViewMode
+	permMenuOpen    bool
+	picker          modelPicker
 	lastMessageSeen string
 }
 
 func newPaneState(sessionID string) *paneState {
 	ps := &paneState{
-		chatLimit:     recentItems,
-		scrollToEnd:   true,
-		folds:         make(map[string]bool),
-		markdown:      make(map[string]*markdownSelection),
-		markdownText:  make(map[string]markdownCache),
-		sentText:      make(map[string]sentMarkdown),
-		markdownGen:   make(map[string]uint64),
-		monos:         make(map[string]*monoText),
-		diffs:         make(map[string]*diffView),
-		prompt:        promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
-		termSessionID: sessionID,
+		chatLimit:    recentItems,
+		scrollToEnd:  true,
+		folds:        make(map[string]bool),
+		markdown:     make(map[string]*markdownSelection),
+		markdownText: make(map[string]markdownCache),
+		sentText:     make(map[string]sentMarkdown),
+		markdownGen:  make(map[string]uint64),
+		monos:        make(map[string]*monoText),
+		diffs:        make(map[string]*diffView),
+		prompt:       promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
+		sessionID:    sessionID,
 	}
 	ps.scroller.OnScroll = func(offset float32) {
 		// The end that was asked for is reported as well, once it is known where
@@ -180,7 +184,9 @@ type App struct {
 
 	selectedWorkspace string // "" means All
 	activeSessionID   string
-	viewMode          ViewMode
+	split             chatSplit
+	drag              sessionDrag
+	rows              map[gfx.ID]string
 
 	speech *speechPlayback
 	prefs  *prefs
@@ -205,17 +211,18 @@ type App struct {
 	confirmDeleteID    string
 	confirmArchiveDone bool // asked whether to archive all that is done
 	launchErr          *launchFailure
+	handoff            *handoff
 
 	// Popover/menu open flags
 	launcherOpen  bool
-	permMenuOpen  bool
 	themeMenuOpen bool
-	picker        modelPicker
 
-	catalog   agentCatalog
-	files     fileIndex
-	switching map[string]bool // conversations whose model is being changed, or that go on now
-	pictures  map[string]*picture
+	catalog         agentCatalog
+	files           fileIndex
+	switching       map[string]bool // conversations whose model is being changed, or that go on now
+	pictures        map[string]*picture
+	pictureReads    int  // outstanding reads for this window
+	markdownWaiting bool // a layout missed an image while all readers were busy
 
 	// Lightweight transient status feedback
 	toastText  string
@@ -226,7 +233,7 @@ type App struct {
 
 	panes       map[string]*paneState
 	markdownGen uint64 // bumped when a Markdown image finishes reading
-	fieldID     gfx.ID
+	composers   map[gfx.ID]string
 	chatPage    *ui.Page // of the window the chat is in
 
 	mu    sync.Mutex
@@ -258,13 +265,15 @@ func New(opts Options) *App {
 
 	prefs := openPrefs(opts.DataDir)
 	a := &App{
-		backend: opts.Backend,
-		opts:    opts,
-		mode:    opts.Mode,
-		place:   prefs.place(),
-		panes:   make(map[string]*paneState),
-		host:    opts.Host,
-		prefs:   prefs,
+		backend:   opts.Backend,
+		opts:      opts,
+		mode:      opts.Mode,
+		place:     prefs.place(),
+		panes:     make(map[string]*paneState),
+		rows:      make(map[gfx.ID]string),
+		composers: make(map[gfx.ID]string),
+		host:      opts.Host,
+		prefs:     prefs,
 
 		switching: make(map[string]bool),
 		pictures:  make(map[string]*picture),
@@ -360,10 +369,19 @@ func (a *App) SelectSession(id string) {
 	if a.activeSessionID != id {
 		a.stopSpeech()
 	}
+	if a.split.open() && !a.split.has(id) {
+		if sess, ok := a.backend.Session(id); ok && sess.Archived {
+			a.split = chatSplit{bounds: a.split.bounds}
+		} else {
+			a.split.replace(a.activeSessionID, id)
+		}
+	}
+	if old := a.panes[a.activeSessionID]; old != nil {
+		old.permMenuOpen = false
+		old.picker = modelPicker{}
+	}
 	a.activeSessionID = id
 	a.closeViewer()
-	a.permMenuOpen = false
-	a.picker = modelPicker{}
 	a.wake()
 }
 
@@ -372,12 +390,12 @@ func (a *App) ViewMode() ViewMode {
 	if sess, ok := a.backend.Session(a.activeSessionID); ok && sess.Agent == core.AgentShell {
 		return ViewTerminal
 	}
-	return a.viewMode
+	return a.pane(a.activeSessionID).mode
 }
 
 // SetViewMode switches between ViewChat and ViewTerminal.
 func (a *App) SetViewMode(mode ViewMode) {
-	a.viewMode = mode
+	a.pane(a.activeSessionID).mode = mode
 }
 
 // SelectedWorkspace returns the active workspace filter ID ("" = All).
@@ -497,18 +515,25 @@ func (a *App) workspaceLabel(wsID string) string {
 
 // handleGlobalScroll routes wheel events inside the chat stream to messagescroller.State.
 func (a *App) handleGlobalScroll(ev gfx.ScrollEvent) gfx.EventResult {
+	if a.handoff != nil {
+		return gfx.EventResult{}
+	}
 	if a.viewer != nil {
 		a.viewer.scroll(ev)
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if a.ViewMode() != ViewChat {
+	id := a.activeSessionID
+	if a.split.open() {
+		id = a.split.at(ev.X, ev.Y)
+	}
+	if id == "" {
 		return gfx.EventResult{}
 	}
-	sess, ok := a.activeSession()
-	if !ok {
+	sess, ok := a.backend.Session(id)
+	if !ok || sess.Agent == core.AgentShell || a.pane(id).mode != ViewChat {
 		return gfx.EventResult{}
 	}
-	ps := a.pane(sess.ID)
+	ps := a.pane(id)
 	if ps.rail.wheel(ev) {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -598,7 +623,9 @@ func (a *App) archiveSession(id string, archive bool) {
 		a.prefs.putOff(prefsKey(s), time.Time{})
 		a.prefs.setDone(prefsKey(s), time.Time{})
 	}
-	if archive && a.activeSessionID == id {
+	if archive && a.split.has(id) {
+		a.closePane(id)
+	} else if archive && a.activeSessionID == id {
 		a.activeSessionID = ""
 		if sessions := a.listedSessions(); len(sessions) > 0 {
 			a.activeSessionID = sessions[0].ID
@@ -619,7 +646,9 @@ func (a *App) deleteSession(id string) {
 		return
 	}
 	a.confirmDeleteID = ""
-	if a.activeSessionID == id {
+	if a.split.has(id) {
+		a.closePane(id)
+	} else if a.activeSessionID == id {
 		a.activeSessionID = ""
 		if sessions := a.listedSessions(); len(sessions) > 0 {
 			a.activeSessionID = sessions[0].ID
@@ -652,8 +681,8 @@ func (a *App) launchSession(agent core.AgentKind) {
 		return
 	}
 	a.launchErr = nil
-	a.viewMode = ViewChat
 	a.openSession(sess.ID)
+	a.SetViewMode(ViewChat)
 }
 
 // cleanSingleLine collapses newlines and excess spaces for compact single-line previews.

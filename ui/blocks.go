@@ -22,6 +22,7 @@ type chatBlock struct {
 	turn     int             // the turn it is part of
 	end      *turnEnd        // of the turn, at its last reply
 	pictures []string        // paths of the pictures that a message mentions
+	previews []shownPicture  // tools in a folded run, including pictures behind +N
 	text     string          // of a message from the user, without those attached to it
 	headed   bool            // a reply that begins with a heading, after another block of its turn
 }
@@ -103,12 +104,19 @@ func chatBlocks(items []core.ChatItem, working bool) []chatBlock {
 			j++
 		}
 		thoughts := make([]time.Duration, j-i)
+		var previews []shownPicture
 		for k := range thoughts {
 			if items[i+k].Kind == core.ItemThinking {
 				thoughts[k] = thoughtTime(items, i+k)
+			} else if tool := items[i+k].Tool; tool != nil {
+				for n, im := range tool.ResultImages {
+					if im.URL != "" {
+						previews = append(previews, shownPicture{"mini:" + tool.ID + "/" + strconv.Itoa(n), picturePath(im.URL)})
+					}
+				}
 			}
 		}
-		blocks = append(blocks, chatBlock{items: items[i:j], thoughts: thoughts, turn: turn, span: runSpan(items, i, j)})
+		blocks = append(blocks, chatBlock{items: items[i:j], thoughts: thoughts, previews: previews, turn: turn, span: runSpan(items, i, j)})
 		i = j
 	}
 	endTurns(blocks, working)

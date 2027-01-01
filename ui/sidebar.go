@@ -186,6 +186,7 @@ type heldSection struct {
 
 // historyView declares the list, or the page of the past conversations.
 func (a *App) historyView() {
+	clear(a.rows)
 	a.settle()
 	p := a.palette
 	ui.Column().FillWidth().Grow(1).MinHeight(0).Background(p.Sidebar).Clip().EllipsisTooltip(false).Children(func() {
@@ -209,7 +210,12 @@ func (a *App) historyView() {
 		// The times change with the minute.
 		ui.Canvas().RequestFrameIn(time.Minute - time.Duration(time.Now().UnixNano())%time.Minute)
 	})
-	a.renderTip(p)
+	if a.drag.moved {
+		a.renderSessionDrag(p)
+	} else {
+		a.renderTip(p)
+	}
+	a.renderHandoff(p)
 }
 
 // listWorkspaces are the workspaces the list can be narrowed to.

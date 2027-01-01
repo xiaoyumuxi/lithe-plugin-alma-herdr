@@ -39,10 +39,11 @@ const interruptPause = 300 * time.Millisecond
 func (a *App) composerInput(page app.TextInputProvider) app.TextInputProvider {
 	return func(field app.TextInputContext) *app.TextInput {
 		in := page(field)
-		if in == nil || in.Editor == nil || !a.ownsComposer(field.ID) || a.viewMode != ViewChat {
+		id := a.composers[field.ID]
+		if in == nil || in.Editor == nil || id == "" {
 			return in
 		}
-		sess, ok := a.activeSession()
+		sess, ok := a.backend.Session(id)
 		if !ok {
 			return in
 		}

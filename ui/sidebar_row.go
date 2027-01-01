@@ -100,6 +100,7 @@ func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing fl
 // finishRow does what every row of the list does: it notes that the pointer is on
 // it, opens its conversation for a click and its menu for a right click.
 func (a *App) finishRow(p theme.Palette, row ui.Box, s core.Session, hovered, clicked bool) {
+	a.rows[row.N().ID] = s.ID
 	if over := row.StateWithin().Hovered; over != hovered {
 		if over {
 			a.hoveredRow = s.ID
@@ -251,6 +252,7 @@ func (a *App) rowPart(s core.Session, name, tip string, draw func()) (clicked bo
 	a.tipOn(part, tip)
 	part.Children(draw)
 	if !s.Archived {
+		a.rows[part.N().ID] = s.ID
 		ui.ContextMenu(part, func(m *ui.MenuItems) { a.rowMenu(m, s) })
 	}
 	return part.Clicked()
@@ -369,6 +371,9 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 		}).Icon(permIcon(mode))
 	}
 	if s.Agent.HasChat() {
+		if m.Item(i18n.T("lead.handoff.menu", "Hand off…")).Icon(iconReply).Clicked() {
+			a.beginHandoff(s)
+		}
 		a.snoozeMenu(m, s)
 		a.doneMenu(m, s)
 	}

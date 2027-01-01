@@ -103,7 +103,7 @@ func (a *App) renderPromptBanner(p theme.Palette, sess core.Session, ps *paneSta
 				a.answerPrompt(sess.ID, ps, core.PromptAnswer{Cancel: true})
 			}
 			if promptButton(p, i18n.T("herdr.pane.showScreen", "Show terminal"), iconScanText).Clicked() {
-				a.SetViewMode(ViewTerminal)
+				ps.mode = ViewTerminal
 			}
 		})
 		room := max(156, ps.scroller.ViewportHeight()*.5)
@@ -341,7 +341,7 @@ func (a *App) renderPromptOption(p theme.Palette, sessionID string, ps *paneStat
 			ui.Icon(iconCheck).Size(11.375, 11.375).Color(p.Foreground).Shrink(0)
 		}
 	})
-	if active && folderChoice(pr) && ui.Canvas().Focused().IsZero() && ps.draft == "" {
+	if sessionID == a.activeSessionID && active && folderChoice(pr) && ui.Canvas().Focused().IsZero() && ps.draft == "" {
 		row.AutoFocus()
 	}
 	if row.Clicked() {
