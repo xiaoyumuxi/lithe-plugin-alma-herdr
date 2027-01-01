@@ -26,18 +26,41 @@ func (ps *paneState) blocksOfPage(items []core.ChatItem, working bool) []chatBlo
 	var h maphash.Hash
 	h.SetSeed(chatSeed)
 	fmt.Fprint(&h, working, len(items))
+	imageIndex := 0
+	imagesChanged := false
+	checkImages := func(images []core.ChatImage) {
+		for _, im := range images {
+			if imageIndex == len(ps.imageSources) {
+				ps.imageSources = append(ps.imageSources, im.URL)
+				imagesChanged = true
+			} else if ps.imageSources[imageIndex] != im.URL {
+				ps.imageSources[imageIndex] = im.URL
+				imagesChanged = true
+			}
+			imageIndex++
+		}
+	}
 	for _, it := range items {
-		fmt.Fprint(&h, "\x00", it.ID, it.Kind, len(it.Text), it.Queued, it.Time.UnixNano())
+		fmt.Fprint(&h, "\x00", it.ID, it.Kind, len(it.Text), len(it.Images), it.Queued, it.Time.UnixNano())
 		if it.Usage != nil {
 			fmt.Fprint(&h, *it.Usage)
 		}
 		h.WriteString(it.MemoryCitations)
+		checkImages(it.Images)
 		if t := it.Tool; t != nil {
-			fmt.Fprint(&h, t.Done, t.IsError, len(t.Result), len(t.Input), len(t.Summary), t.FinishedAt.UnixNano())
+			checkImages(t.ResultImages)
+			fmt.Fprint(&h, t.Done, t.IsError, len(t.Result), len(t.ResultImages), len(t.Input), len(t.Summary), t.FinishedAt.UnixNano())
 		}
 	}
-	if sum := h.Sum64(); ps.blocks == nil || sum != ps.blocksOf {
+	if sum := h.Sum64(); ps.blocks == nil || sum != ps.blocksOf || imagesChanged || imageIndex != len(ps.imageSources) {
 		ps.blocks, ps.blocksOf = chatBlocks(items, working), sum
+		clear(ps.imageSources[imageIndex:])
+		ps.imageSources = ps.imageSources[:imageIndex]
+		for _, b := range ps.blocks {
+			for j := range b.previews {
+				b.previews[j].key = ps.pictureKey(b.previews[j].key)
+			}
+		}
 	}
 	return ps.blocks
 }
@@ -143,7 +166,9 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 			if rail {
 				a.renderRail(p, ps, sess, marks, max(4, min(13, (a.chatWidth-contentW)/2-railTrack-4)))
 			}
-			a.renderNotice(p, above)
+			if sess.ID == a.activeSessionID {
+				a.renderNotice(p, above)
+			}
 		})
 
 		if sess.Archived {

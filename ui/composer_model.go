@@ -98,7 +98,7 @@ func (a *App) renderModelControls(p theme.Palette, sess core.Session) {
 	} else {
 		tip = i18n.T("herdr.info.model", "Model: {{model}}", "model", run.Model)
 	}
-	pick := &a.picker
+	pick := &a.pane(sess.ID).picker
 	model := a.renderPickerChip(p, "model", section+": "+name, name, tip, pick.modelOpen, busy, nil)
 	if model.Clicked() && !busy {
 		*pick = modelPicker{modelOpen: !pick.modelOpen, at: -1, reveal: true, focus: true}
@@ -204,7 +204,7 @@ func rowHeader(header string) string {
 // renderModelList draws the models the CLI listed, under a search that also
 // takes the ID of one it did not.
 func (a *App) renderModelList(p theme.Palette, sess core.Session, run catalog.Running) {
-	pick := &a.picker
+	pick := &a.pane(sess.ID).picker
 	rows, more := run.Rows(pick.query, a.prefs.recent(string(sess.Agent)))
 	var models []catalog.Row
 	for _, r := range rows {
@@ -231,7 +231,7 @@ func (a *App) renderModelList(p theme.Palette, sess core.Session, run catalog.Ru
 	}
 
 	ui.Column().FillWidth().Children(func() {
-		a.renderModelSearch(p, models, choose)
+		renderModelSearch(p, pick, models, choose)
 		ui.Container().FillWidth().Height(1).Background(p.Border.WithAlpha(.7))
 		if len(models) == 0 {
 			text := i18n.T("herdr.launch.noModels", "No models found")
@@ -240,14 +240,13 @@ func (a *App) renderModelList(p theme.Palette, sess core.Session, run catalog.Ru
 			}
 			ui.Text(text).FontSize(theme.FontControl).Color(p.MutedForeground).PadY(16).Self(ui.Center)
 		} else {
-			a.renderModelRows(p, run, rows, more, choose)
+			renderModelRows(p, pick, run, rows, more, choose)
 		}
 		a.renderModelActions(p, sess)
 	})
 }
 
-func (a *App) renderModelSearch(p theme.Palette, models []catalog.Row, choose func(catalog.Row)) {
-	pick := &a.picker
+func renderModelSearch(p theme.Palette, pick *modelPicker, models []catalog.Row, choose func(catalog.Row)) {
 	ui.Row().FillWidth().Height(34).PadX(9.75).Gap(6.5).Items(ui.Center).Children(func() {
 		label := i18n.T("herdr.launch.search", "Search models")
 		ui.Icon(iconSearch).Size(13, 13).Color(p.Foreground.WithAlpha(.45)).Shrink(0)
@@ -284,8 +283,7 @@ func (a *App) renderModelSearch(p theme.Palette, models []catalog.Row, choose fu
 	})
 }
 
-func (a *App) renderModelRows(p theme.Palette, run catalog.Running, rows []catalog.Row, more int, choose func(catalog.Row)) {
-	pick := &a.picker
+func renderModelRows(p theme.Palette, pick *modelPicker, run catalog.Running, rows []catalog.Row, more int, choose func(catalog.Row)) {
 	ui.Key("model-list")
 	area := ui.Scroll().FillWidth().MaxHeight(340)
 	var on ui.Box
@@ -377,13 +375,13 @@ func (a *App) renderModelActions(p theme.Palette, sess core.Session) {
 	}
 	ui.Column().FillWidth().Pad(4).Gap(1).Children(func() {
 		if more && action(i18n.T("herdr.info.moreModelsAgent", "More in {{name}}…", "name", sess.Agent.DisplayName()), iconTerminal) {
-			a.picker.modelOpen = false
+			a.pane(sess.ID).picker.modelOpen = false
 			if a.report(a.backend.SendMessage(context.Background(), sess.ID, "/"+own)) {
-				a.SetViewMode(ViewTerminal) // where the picker shows
+				a.pane(sess.ID).mode = ViewTerminal // where the picker shows
 			}
 		}
 		if compact && action(i18n.T("herdr.info.compactLabel", "Compact context"), iconLayers) {
-			a.picker.modelOpen = false
+			a.pane(sess.ID).picker.modelOpen = false
 			a.report(a.backend.SendMessage(context.Background(), sess.ID, "/compact"))
 		}
 	})
@@ -399,7 +397,7 @@ func (a *App) renderEffortList(p theme.Palette, sess core.Session, run catalog.R
 				ui.Text(name).FontSize(theme.FontControl).Color(p.Foreground).Grow(1)
 				renderTick(p, level == run.Effort, 0)
 			}).Clicked() {
-				a.picker.effortOpen = false
+				a.pane(sess.ID).picker.effortOpen = false
 				if level != run.Effort {
 					model := ""
 					if sess.Agent == core.AgentCodex {
@@ -415,7 +413,7 @@ func (a *App) renderEffortList(p theme.Palette, sess core.Session, run catalog.R
 // switchModel puts the CLI of sess on another model. The usage limit of the one it
 // was on is then of no matter.
 func (a *App) switchModel(sess core.Session, model, name string) {
-	goOn, done := a.picker.goOn, i18n.T("herdr.info.model", "Model: {{model}}", "model", name)
+	goOn, done := a.pane(sess.ID).picker.goOn, i18n.T("herdr.info.model", "Model: {{model}}", "model", name)
 	l, r := limitOf(sess, a.clock()), a.resumer(sess)
 	if l == nil || r == nil {
 		a.setModel(sess.ID, model, "", done, nil)

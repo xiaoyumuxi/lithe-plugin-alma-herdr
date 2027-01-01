@@ -83,6 +83,9 @@ func (a *App) Refresh() { a.wake() }
 // openSession shows a conversation in the chat, wherever that is.
 func (a *App) openSession(id string) {
 	a.SelectSession(id)
+	if a.split.has(id) {
+		a.pane(id).focus = true
+	}
 	a.host.ShowChat(a.place)
 }
 
@@ -179,7 +182,8 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 		a.wakes = slices.DeleteFunc(a.wakes, func(w *redraw) bool { return w == again })
 	}
 	if !chat {
-		return desktop.Configure(ui.NewPage(ui.PageConfig{View: view, Theme: &a.vivaTheme, Invalidator: wakes}), base)
+		cfg := desktop.Configure(ui.NewPage(ui.PageConfig{View: view, Theme: &a.vivaTheme, Invalidator: wakes}), base)
+		return a.splitInput(cfg, true)
 	}
 	var page *ui.Page
 	// The chat moves to the window opened last; the one it left has nothing in it
@@ -196,7 +200,8 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 			view()
 		}
 	}})
-	a.chatPage, a.fieldID = page, gfx.ID{}
+	a.chatPage = page
+	clear(a.composers)
 	cfg := desktop.Configure(page, base)
 	cfg.TextInput = a.composerInput(cfg.TextInput)
 	first := func(next func(gfx.KeyEvent) gfx.EventResult) func(gfx.KeyEvent) gfx.EventResult {
@@ -220,44 +225,61 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 		}
 		return scroll(ev)
 	}
-	return cfg
+	return a.splitInput(cfg, a.shell != nil)
 }
 
 // key takes the keys of the message box that are not typing, and those of the
 // dialog. The other parts of the window keep theirs. The window asks it before
 // its page, and for its shortcuts too: that is how Command+Enter arrives.
 func (a *App) key(ev gfx.KeyEvent) gfx.EventResult {
-	if a.viewer != nil && !ev.Release {
+	if ev.Release || a.handoff != nil {
+		return gfx.EventResult{}
+	}
+	if a.viewer != nil {
 		return a.viewerKey(ev)
 	}
-	if ev.Release || a.ViewMode() != ViewChat {
+	if id := a.composers[ev.Target]; id != "" {
+		if sess, ok := a.backend.Session(id); ok {
+			return a.composerKey(sess, a.pane(id), ev)
+		}
 		return gfx.EventResult{}
 	}
 	sess, ok := a.activeSession()
-	if !ok {
+	if !ok || a.ViewMode() != ViewChat {
 		return gfx.EventResult{}
 	}
 	ps := a.pane(sess.ID)
-	if a.ownsComposer(ev.Target) {
-		return a.composerKey(sess, ps, ev)
-	}
 	if ev.Target.IsZero() && sess.PendingPrompt != nil && ev.Modifiers == 0 {
 		return a.handlePromptKey(sess, ps, ev)
 	}
 	return gfx.EventResult{}
 }
 
-func (a *App) ownsComposer(id gfx.ID) bool { return !id.IsZero() && a.fieldID == id }
-
-// chatView declares the chat: its header, and the messages or the terminal.
+// chatView owns the page-wide viewer and the split between conversations.
 func (a *App) chatView(width float32) {
 	a.settle()
-	p := a.palette
-	a.chatWidth = width
+	clear(a.composers)
 	sess, ok := a.activeSession()
 	if ok {
 		a.prefs.setLastOpen(a.opts.Workspace, prefsKey(sess))
 	}
+	box := ui.Column().FillWidth().Grow(1).MinHeight(0).Clip().Background(a.palette.Canvas)
+	box.Draw(func(d *ui.DrawContext) { a.split.bounds = d.Rect })
+	box.Children(func() {
+		if a.split.open() {
+			if a.renderSplit(width) {
+				return
+			}
+			sess, ok = a.activeSession()
+		}
+		a.renderSession(sess, ok, width)
+	})
+	a.renderViewer(a.palette)
+}
+
+func (a *App) renderSession(sess core.Session, ok bool, width float32) {
+	p := a.palette
+	a.chatWidth = width
 	if ok && sess.Unread && !a.chatAway {
 		if m, ok := a.backend.(interface{ MarkRead(string) }); ok {
 			m.MarkRead(sess.ID)
@@ -270,13 +292,12 @@ func (a *App) chatView(width float32) {
 		switch {
 		case !ok:
 			a.renderEmptyMain(p)
-		case sess.Agent == core.AgentShell || a.viewMode == ViewTerminal && !sess.Archived:
+		case sess.Agent == core.AgentShell || a.pane(sess.ID).mode == ViewTerminal && !sess.Archived:
 			a.renderTerminalView(p, sess)
 		default:
 			a.renderChatPane(p, sess)
 		}
 	})
-	a.renderViewer(p)
 }
 
 // workspaceAdder is a backend that can list a folder before it has conversations.

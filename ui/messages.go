@@ -619,7 +619,7 @@ func (a *App) renderCommand(p theme.Palette, sess core.Session, it core.ChatItem
 				ui.Text(label).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.MutedForeground).StateFrom(b).Hover(over)
 			})
 			if b.Clicked() {
-				a.SetViewMode(ViewTerminal)
+				a.pane(sess.ID).mode = ViewTerminal
 			}
 		})
 	})

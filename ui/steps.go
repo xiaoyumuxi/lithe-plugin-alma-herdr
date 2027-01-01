@@ -69,28 +69,33 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 	open := all || live && !touched
 	over := ui.Look{}.Color(p.Foreground)
 	ink := p.MutedForeground
-	ui.Key(key)
-	head := ui.ButtonBase(summary).Self(ui.Start).Height(stepLine).MaxWidthPercent(100).MinWidth(0).Shrink(1).Gap(3.25).Items(ui.Center)
-	head.Children(func() {
-		if live {
-			ui.Spinner().Size(9.75, 9.75).Shrink(0).MarginRight(1.625)
-		} else {
-			ui.Icon(iconWrench).Size(11.375, 11.375).Color(ink).Shrink(0).MarginRight(1.625).StateFrom(head).Hover(over)
+	ui.Row().FillWidth().MinWidth(0).Height(stepLine).Items(ui.Center).Children(func() {
+		ui.Key(key)
+		head := ui.ButtonBase(summary).Height(stepLine).MaxWidthPercent(100).MinWidth(0).Shrink(1).Gap(3.25).Items(ui.Center)
+		head.Children(func() {
+			if live {
+				ui.Spinner().Size(9.75, 9.75).Shrink(0).MarginRight(1.625)
+			} else {
+				ui.Icon(iconWrench).Size(11.375, 11.375).Color(ink).Shrink(0).MarginRight(1.625).StateFrom(head).Hover(over)
+			}
+			ui.Text(summary).FontSize(theme.FontBody).Color(ink).Ellipsis().Shrink(1).MinWidth(0).StateFrom(head).Hover(over)
+			if took := core.FormatStepDuration(b.span); took != "" && !live {
+				ui.Text(took).FontSize(theme.FontBody).Color(ink.WithAlpha(ink.Alpha * .6)).Shrink(0).MarginLeft(3.25)
+			}
+			if failed && !live {
+				ui.Icon(iconAlertCircle).Size(9.75, 9.75).Color(ink).Shrink(0).MarginLeft(1.625).StateFrom(head).Hover(over)
+			}
+			renderChevron(p, open, ink).StateFrom(head).Hover(over)
+		})
+		if head.Clicked() {
+			ps.fold(key, open, head)
 		}
-		ui.Text(summary).FontSize(theme.FontBody).Color(ink).Ellipsis().Shrink(1).MinWidth(0).StateFrom(head).Hover(over)
-		if took := core.FormatStepDuration(b.span); took != "" && !live {
-			ui.Text(took).FontSize(theme.FontBody).Color(ink.WithAlpha(ink.Alpha * .6)).Shrink(0).MarginLeft(3.25)
+		if !open && len(b.previews) > 0 {
+			ui.Spacer()
+			a.renderMiniPictures(p, ps, b.previews, width)
 		}
-		if failed && !live {
-			ui.Icon(iconAlertCircle).Size(9.75, 9.75).Color(ink).Shrink(0).MarginLeft(1.625).StateFrom(head).Hover(over)
-		}
-		renderChevron(p, open, ink).StateFrom(head).Hover(over)
 	})
-	if head.Clicked() {
-		ps.fold(key, open, head)
-	}
 	if !open {
-		a.renderStrip(p, ps, tools, stepGap, 0, 0, 0)
 		return
 	}
 	from := 0
@@ -226,7 +231,7 @@ func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall, cwd s
 				a.renderToolDetail(p, ps, t, cwd)
 			})
 		}
-		a.renderStrip(p, ps, []*core.ToolCall{t}, 3, toolPadX, 6, toolIndent)
+		a.renderStrip(p, ps, t, 3, toolPadX, 6, toolIndent)
 	})
 }
 
@@ -379,7 +384,7 @@ func (a *App) renderSubagent(p theme.Palette, ps *paneState, it core.ChatItem, w
 			if report := strings.TrimSpace(t.Result); report != "" {
 				a.renderMarkdown(p, ps, "report:"+t.ID, report, width-26, cwd, true)
 			}
-			a.renderStrip(p, ps, []*core.ToolCall{t}, 0, 0, 0, 0)
+			a.renderStrip(p, ps, t, 0, 0, 0, 0)
 		})
 	})
 }

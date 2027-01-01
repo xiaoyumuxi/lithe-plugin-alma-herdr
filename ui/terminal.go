@@ -130,12 +130,17 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 				Children(func() {
 					// The control is around what scrolls: inside, moving the focus to it
 					// would scroll to its first line.
-					control := ui.Control("Terminal", &view.handlers).AutoFocus().Fill()
+					control := ui.Control("Terminal", &view.handlers).Fill()
+					if sess.ID == a.activeSessionID {
+						control.AutoFocus()
+					}
 					a.terminalActions(control, view)
 					control.Children(func() {
 						a.renderTerminalLines(p, sess, view, snap)
 					})
-					a.renderNotice(p, 0)
+					if sess.ID == a.activeSessionID {
+						a.renderNotice(p, 0)
+					}
 				})
 		})
 }
@@ -283,7 +288,9 @@ func (a *App) renderNoTerminal(p theme.Palette, sess core.Session) {
 		if !sess.External && !sess.Connecting && ui.Button(i18n.T("lithe.terminal.connect", "Connect")).Primary().Clicked() {
 			a.report(a.backend.Connect(context.Background(), sess.ID))
 		}
-		a.renderNotice(p, 0)
+		if sess.ID == a.activeSessionID {
+			a.renderNotice(p, 0)
+		}
 	})
 }
 

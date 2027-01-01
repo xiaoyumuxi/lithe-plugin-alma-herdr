@@ -80,6 +80,41 @@ func TestTheChatIsInOnePlaceAtATime(t *testing.T) {
 	}
 }
 
+// Two remote views share coordinates in the host window. The history keeps
+// the press until it is released over the chat, outside its own region.
+func TestSplitFromAnotherProcessView(t *testing.T) {
+	l := startLithe(t, newProject(t))
+	history := l.openIn(HistoryFunction, false, "en", gfx.Rect{X: 10, Y: 40, Width: 260, Height: 640})
+	tab := l.openIn(ChatFunction, true, "en", gfx.Rect{X: 270, Y: 40, Width: 540, Height: 640})
+	tab.awaits("Done with: Paint the fence")
+	history.awaits("Sort the shelves")
+	hit, ok := history.window.Hit("Sort the shelves")
+	if !ok {
+		t.Fatal("missing history row")
+	}
+	if err := history.window.Press(hit.Bounds.X+36, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := history.window.Move(560, 630); err != nil {
+		t.Fatal(err)
+	}
+	l.until("the title following the pointer", func() bool {
+		for _, text := range history.window.Snapshot().Texts {
+			if text.Bounds.X > 270 && text.Value == "Sort the shelves" {
+				return true
+			}
+		}
+		return false
+	})
+	if err := history.window.Release(560, 630); err != nil {
+		t.Fatal(err)
+	}
+	tab.awaits("Done with: Sort the shelves")
+	if !tab.shows("Done with: Paint the fence") {
+		t.Fatal("original conversation missing after split")
+	}
+}
+
 func TestLitheOpensAWindowAgainForAnotherLanguage(t *testing.T) {
 	p := newProject(t)
 	l := startLithe(t, p)

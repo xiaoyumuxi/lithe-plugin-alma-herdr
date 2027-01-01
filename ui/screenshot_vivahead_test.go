@@ -219,6 +219,26 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 	i18n.Use(i18n.Chinese)
 	defer i18n.Use(i18n.English)
 	for name, mode := range map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark} {
+		capture("zh-handoff-"+name+".png", mode, func(app *App, sess *headless.Session) {
+			from, _ := app.backend.Session("s-omp-hosts")
+			app.SelectSession(from.ID)
+			app.beginHandoff(from)
+			if mode == theme.ModeDark {
+				app.handoff.agent = core.AgentCodex
+				app.handoff.note = "继续检查主机列表的键盘操作，补上测试。"
+				app.handoff.advanced = false
+			}
+		})
+		for _, part := range []string{"drag", "split"} {
+			capture("zh-"+part+"-"+name+".png", mode, func(app *App, sess *headless.Session) {
+				app.SelectSession("s-pi-diff")
+				settle(t, sess)
+				dragConversation(t, sess, "Settings store in Go", 1028, 350)
+				if part == "split" {
+					dropConversation(t, sess, 1028, 350)
+				}
+			})
+		}
 		for part, setup := range map[string]func(*App){
 			"top": func(app *App) {
 				ps := app.pane("s-pi-diff")
@@ -391,12 +411,12 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 		})
 		capture("zh-model-"+name+".png", mode, func(app *App, _ *headless.Session) {
 			app.SelectSession("s-omp-hosts")
-			app.picker = modelPicker{modelOpen: true, at: -1, reveal: true, focus: true}
+			app.pane("s-omp-hosts").picker = modelPicker{modelOpen: true, at: -1, reveal: true, focus: true}
 		})
 		capture("zh-effort-"+name+".png", mode, func(app *App, _ *headless.Session) {
 			app.SelectSession("s-claude-docs")
 			app.archiveSession("s-claude-docs", false)
-			app.picker = modelPicker{effortOpen: true}
+			app.pane("s-claude-docs").picker = modelPicker{effortOpen: true}
 		})
 		capture("zh-draft-"+name+".png", mode, func(app *App, _ *headless.Session) {
 			app.SelectSession("s-omp-hosts")

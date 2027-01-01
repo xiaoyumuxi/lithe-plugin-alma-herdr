@@ -14,6 +14,18 @@ import (
 
 const owner = "alma-herdr"
 
+// InstalledAgents uses the same command resolution as a local or held launch.
+func (b *LiveBackend) InstalledAgents() []core.AgentKind {
+	var installed []core.AgentKind
+	for _, agent := range core.AllAgents() {
+		binary, _, _ := pty.BuildCommand(pty.LaunchConfig{Agent: agent, InheritEnv: new(bool)})
+		if _, err := exec.LookPath(binary); err == nil {
+			installed = append(installed, agent)
+		}
+	}
+	return installed
+}
+
 // The daemon supplies the base environment. Do not copy the host editor's
 // entire environment into a persistent terminal or its labels.
 func (b *LiveBackend) runHeld(ctx context.Context, id string, spec core.LaunchSpec, path string) (pty.Driver, error) {

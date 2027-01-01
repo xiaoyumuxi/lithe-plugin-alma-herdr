@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,24 +37,35 @@ type viewer struct {
 }
 
 const (
-	viewerHeader = 42
-	viewerPad    = 13
-	viewerSides  = 60 // either side of the picture, for the arrows
-	viewerPixels = 4096
+	viewerHeader    = 49
+	viewerHint      = 32
+	viewerSelectors = 36
+	viewerPad       = 13
+	viewerSides     = 60 // either side of the picture, for the arrows
+	viewerPixels    = 4096
 )
 
+// A thumbnail can be clicked before the remaining messages have been drawn.
+// Take the gallery after this paint, when shown includes the rest of the chat.
 func (a *App) openViewer(ps *paneState, key string) {
-	v := &viewer{ps: ps, scale: 1}
-	for _, pic := range ps.shown {
-		if !slices.ContainsFunc(v.pictures, func(had shownPicture) bool { return had.src == pic.src }) {
-			v.pictures = append(v.pictures, pic)
+	ui.After(func() {
+		v := &viewer{ps: ps, scale: 1, at: -1}
+		positions := make(map[string]int, len(ps.shown))
+		for _, pic := range ps.shown {
+			at, seen := positions[pic.src]
+			if !seen {
+				at = len(v.pictures)
+				positions[pic.src] = at
+				v.pictures = append(v.pictures, pic)
+			}
+			if pic.key == key {
+				v.at = at
+			}
 		}
-		if pic.key == key {
-			v.at = slices.IndexFunc(v.pictures, func(had shownPicture) bool { return had.src == pic.src })
+		if v.at >= 0 {
+			a.viewer = v
 		}
-	}
-	a.viewer = v
-	a.wake()
+	})
 }
 
 func (a *App) closeViewer() {
@@ -125,6 +135,25 @@ func (v *viewer) scroll(ev gfx.ScrollEvent) {
 }
 
 func (a *App) viewerKey(ev gfx.KeyEvent) gfx.EventResult {
+	if ev.Modifiers == 0 || ev.Modifiers == gfx.ModifierMeta || ev.Modifiers == gfx.ModifierControl || ev.Modifiers == gfx.ModifierShift {
+		v := a.viewer
+		center := gfx.Point{X: v.stage.X + v.stage.Width/2, Y: v.stage.Y + v.stage.Height/2}
+		switch ev.Text {
+		case "+", "=":
+			v.zoom(1.25, center)
+		case "-":
+			v.zoom(.8, center)
+		case "0":
+			v.scale, v.x, v.y = 1, 0, 0
+		default:
+			return a.viewerNavigation(ev)
+		}
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
+	return gfx.EventResult{}
+}
+
+func (a *App) viewerNavigation(ev gfx.KeyEvent) gfx.EventResult {
 	if ev.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
@@ -155,23 +184,30 @@ func (a *App) renderViewer(p theme.Palette) {
 	thumb := a.pictures[shown.key]
 	a.keepFull(fullPicture + shown.key)
 	pic := a.picture(fullPicture+shown.key, shown.src, viewerPixels, viewerPixels, false)
-	if pic.bitmap == nil && thumb != nil {
+	if pic.bitmap == nil && thumb != nil && thumb.bitmap != nil {
 		pic = thumb // until it is read
 	}
-	v.stage = gfx.Rect{X: bounds.X, Y: bounds.Y + viewerHeader, Width: bounds.Width, Height: max(0, bounds.Height-viewerHeader)}
+	footer := float32(viewerHint)
+	if len(v.pictures) > 1 {
+		footer += viewerSelectors
+	}
+	v.stage = gfx.Rect{X: bounds.X, Y: bounds.Y + viewerHeader, Width: bounds.Width, Height: max(0, bounds.Height-viewerHeader-footer)}
 	black, white := gfx.Color{Alpha: 1}, gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
 	name := pictureName(shown.src)
 	ui.Key("viewer")
 	ui.Overlay(ui.OverlaySpec{Band: ui.LayerDrag, Bounds: bounds}).Children(func() {
 		ui.Key("backdrop")
-		back := ui.Column().Fill().Background(black.WithAlpha(.95)).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
+		back := ui.Column().Fill().Background(theme.Dark().Canvas).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 		if back.Clicked() {
 			a.closeViewer()
 		}
 		back.Children(func() {
-			ui.Row().FillWidth().Height(viewerHeader).Shrink(0).PadX(viewerPad).Gap(viewerPad).Items(ui.Center).Background(black.WithAlpha(.5)).Children(func() {
-				ui.Text(strconv.Itoa(v.at+1) + " / " + strconv.Itoa(len(v.pictures))).FontSize(theme.FontBody).Color(white.WithAlpha(.7)).Shrink(0)
-				ui.Text(name).FontSize(theme.FontBody).Color(white.WithAlpha(.7)).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+			ui.Row().FillWidth().Height(viewerHeader).Shrink(0).PadX(16).Gap(10).Items(ui.Center).Background(black.WithAlpha(.24)).Children(func() {
+				if !strings.HasPrefix(shown.src, "data:") {
+					ui.Text(name).FontSize(theme.FontBody).Weight(gfx.WeightMedium).Color(white.WithAlpha(.92)).Ellipsis().Shrink(1).MinWidth(0)
+				}
+				ui.Text(strconv.Itoa(v.at+1) + " / " + strconv.Itoa(len(v.pictures))).FontSize(theme.FontMeta).Color(white.WithAlpha(.6)).Shrink(0)
+				ui.Spacer()
 				ui.Row().Gap(6.5).Shrink(0).Children(func() {
 					icon := iconCopy
 					if left := copiedFor - time.Since(v.copiedAt); left > 0 {
@@ -200,7 +236,7 @@ func (a *App) renderViewer(p theme.Palette) {
 					img.Children(func() {
 						bitmap := ui.Image(*pic.bitmap).Size(w, h)
 						if v.scale == 1 {
-							bitmap.Radius(8.125)
+							bitmap.Radius(10)
 						}
 					})
 					if img.DoubleClicked() {
@@ -211,21 +247,64 @@ func (a *App) renderViewer(p theme.Palette) {
 						v.zoom(k, gfx.Point{X: v.stage.X + v.stage.Width/2, Y: v.stage.Y + v.stage.Height/2})
 						ui.Canvas().RequestFrame()
 					}
-				} else if !pic.missing() {
-					ui.Column().Fill().Center().Children(func() { ui.Spinner().Size(26, 26).Color(white) })
+				} else if pic.missing() {
+					ui.Column().Fill().Center().Children(func() {
+						ui.Wrap(i18n.T("lithe.picture.unavailable", "Cannot open image. Check the file and try again.")).FontSize(theme.FontBody).Color(white.WithAlpha(.7))
+					})
+				} else {
+					ui.Column().Fill().Center().Children(func() { ui.Spinner().Size(26, 26) })
 				}
 				if len(v.pictures) > 1 {
-					top := max(0, v.stage.Height/2-19.5)
-					if viewerButton("previous", i18n.T("lithe.picture.previous", "Previous picture"), iconChevronLeft, 39, 26).Absolute().Left(viewerPad).Top(top).Clicked() {
+					top := max(0, v.stage.Height/2-18)
+					if viewerButton("previous", i18n.T("lithe.picture.previous", "Previous picture"), iconChevronLeft, 36, 18).Absolute().Left(viewerPad).Top(top).Clicked() {
 						v.turn(-1)
 					}
-					if viewerButton("next", i18n.T("lithe.picture.next", "Next picture"), iconChevronRight, 39, 26).Absolute().Right(viewerPad).Top(top).Clicked() {
+					if viewerButton("next", i18n.T("lithe.picture.next", "Next picture"), iconChevronRight, 36, 18).Absolute().Right(viewerPad).Top(top).Clicked() {
 						v.turn(1)
 					}
 				}
 				a.renderNotice(p, 0)
 			})
+			v.renderFooter(white, footer)
 		})
+	})
+}
+
+// renderFooter keeps a bounded row of neighbours around the current image.
+// Arrow navigation brings the next names into view even in a narrow window.
+func (v *viewer) renderFooter(white gfx.Color, height float32) {
+	ui.Column().FillWidth().Height(height).Items(ui.Center).Shrink(0).Gap(6).PadTop(4).Children(func() {
+		hint := i18n.T("lightbox.hintSingle", "Scroll to zoom · Esc to close")
+		if n := len(v.pictures); n > 1 {
+			hint = i18n.T("lightbox.hintMulti", "← → to browse · Scroll to zoom · Esc to close")
+			room := max(50, v.stage.Width-48)
+			count := min(n, max(1, int(room/102)))
+			start := min(max(0, v.at-count/2), n-count)
+			maxWidth := min(170, room/float32(count)-2)
+			ui.Row().Gap(2).Radius(16).PadSides(3, 4, 3, 4).Items(ui.Center).Background(white.WithAlpha(.07)).Border(1, white.WithAlpha(.11)).Children(func() {
+				for i := start; i < start+count; i++ {
+					src := v.pictures[i].src
+					name := "#" + strconv.Itoa(i+1)
+					if !strings.HasPrefix(src, "data:") {
+						name = pictureName(src)
+					}
+					ui.KeyInt(i)
+					pill := ui.ButtonBase(name).Height(22).PadX(10).Radius(11).MaxWidth(maxWidth).Center().Shrink(0)
+					ink := white.WithAlpha(.65)
+					if i == v.at {
+						pill.Background(white.WithAlpha(.18))
+						ink = white
+					} else {
+						pill.Hover(ui.Look{}.Background(white.WithAlpha(.09)))
+					}
+					pill.Children(func() { ui.Text(name).FontSize(theme.FontMeta).Ellipsis().MinWidth(0).Shrink(1).Color(ink) })
+					if pill.Clicked() && i != v.at {
+						v.turn(i - v.at)
+					}
+				}
+			})
+		}
+		ui.Text(hint).FontSize(11).Color(white.WithAlpha(.55)).MaxWidthPercent(96).Ellipsis()
 	})
 }
 
@@ -235,6 +314,9 @@ func viewerButton(key, label string, icon gfx.Icon, size, iconSize float32) ui.B
 	ui.Key(key)
 	b := ui.ButtonBase(label).Tooltip(label).Size(size, size).Radius(theme.RadiusRow).Center().Shrink(0).
 		Hover(ui.Look{}.Background(white.WithAlpha(.1)))
+	if key == "previous" || key == "next" {
+		b.Radius(size/2).Background(white.WithAlpha(.08)).Border(1, white.WithAlpha(.14)).Hover(ui.Look{}.Background(white.WithAlpha(.18)).Border(white.WithAlpha(.28)))
+	}
 	return b.Children(func() {
 		ui.Icon(icon).Size(iconSize, iconSize).Color(white.WithAlpha(.7)).StateFrom(b).Hover(ui.Look{}.Color(white))
 	})

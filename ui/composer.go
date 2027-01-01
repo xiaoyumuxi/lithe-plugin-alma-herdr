@@ -75,7 +75,7 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState, 
 			field := ui.TextArea(&ps.draft, label, placeholder).FillWidth().MinWidth(0).Height(a.composerHeight(ps, width)).
 				PadSides(composerPadTop, composerPadLeft, composerPadEnd, composerPadLeft).FontSize(theme.FontBody).Color(p.Foreground).
 				Background(gfx.Color{}).Border(0, gfx.Color{}).Shadow(gfx.ShadowNone).Disabled(sess.External)
-			a.fieldID = field.N().ID
+			a.composers[field.N().ID] = sess.ID
 			if ps.focus {
 				ps.focus = false
 				field.RequestFocus()
@@ -127,7 +127,8 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session, toolbar u
 	ui.Key("chip-permission")
 	b := ui.ButtonBase(i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", permLabel(sess.Agent, mode))).Tooltip(permTip(sess.Agent, mode)).Height(theme.SendButtonSize).
 		PadX(5.5).Gap(3.25).Radius(theme.RadiusRow).Items(ui.Center).Shrink(0)
-	if a.permMenuOpen {
+	ps := a.pane(sess.ID)
+	if ps.permMenuOpen {
 		b.Background(p.Hover)
 	} else if canSwitchPermission(sess) {
 		b.Hover(ui.Look{}.Background(p.Hover))
@@ -140,13 +141,13 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session, toolbar u
 		}
 	})
 	if b.Clicked() && canSwitchPermission(sess) {
-		a.permMenuOpen = !a.permMenuOpen
+		ps.permMenuOpen = !ps.permMenuOpen
 	}
 	anchor := b
 	if a.panel.Width > 0 && a.narrow() {
 		anchor = toolbar
 	}
-	a.permissionPopover(p, anchor, &a.permMenuOpen, style.PopoverTop, sess)
+	a.permissionPopover(p, anchor, &ps.permMenuOpen, style.PopoverTop, sess)
 }
 
 // renderContextMeter says how full the context is, and compacts it at a click
